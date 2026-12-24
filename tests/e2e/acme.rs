@@ -16,7 +16,11 @@ use tokio_rustls::rustls::{
     ServerConfig, ServerConnection, StreamOwned, crypto::aws_lc_rs, pki_types::PrivateKeyDer,
 };
 
-use crate::{client::PATIENCE, process::ServerProcess, tls::get_over_tls};
+use crate::{
+    client::PATIENCE,
+    process::ServerProcess,
+    tls::{get_over_tls, open_tls},
+};
 
 /// Directories for a run that uses an ACME server on this machine only.
 struct Fixture {
@@ -96,6 +100,8 @@ fn a_failing_acme_server_is_reported_and_does_not_block_shutdown() {
     assert_eq!(cache_mode & 0o777, 0o700);
 }
 
+const NINETY_DAYS: Duration = Duration::from_secs(90 * 24 * 60 * 60);
+
 /// Pebble, Let's Encrypt's test server, killed when dropped.
 struct Pebble {
     process: Child,
@@ -105,12 +111,12 @@ struct Pebble {
 
 impl Pebble {
     /// `validation` is where Pebble looks for the TLS-ALPN-01 challenge.
-    fn start(fixture: &Fixture, validation: SocketAddr) -> Self {
+    fn start(fixture: &Fixture, validation: SocketAddr, validity: Duration) -> Self {
         let (directory, management) = (free_address(), free_address());
         let certified = generate_simple_self_signed(["localhost".to_owned()]).unwrap();
         fs::write(fixture.path("ca.pem"), certified.cert.pem()).unwrap();
         fs::write(fixture.path("pebble-key.pem"), certified.signing_key.serialize_pem()).unwrap();
-        let config = pebble_config(fixture.directory.path(), directory, management, validation);
+        let config = pebble_config(fixture.directory.path(), directory, management, validation, validity);
         fs::write(fixture.path("pebble.json"), config).unwrap();
         let binary = std::env::var("PEBBLE").expect("PEBBLE must name the pebble binary");
         let process = Command::new(binary)
@@ -136,6 +142,12 @@ impl Pebble {
         }
     }
 
+    /// The root that signs the issued certificates, which Pebble creates anew at every start.
+    fn issuing_root(&self, fixture: &Fixture) -> String {
+        let trusted = fs::read_to_string(fixture.path("ca.pem")).unwrap();
+        get_over_tls(self.management, "/roots/0", &trusted).text()
+    }
+
     fn url(&self) -> String {
         format!("https://localhost:{}/dir", self.directory.port())
     }
@@ -153,9 +165,10 @@ fn pebble_config(
     directory: SocketAddr,
     management: SocketAddr,
     validation: SocketAddr,
+    validity: Duration,
 ) -> String {
     let files = files.display();
-    let tls_port = validation.port();
+    let (tls_port, validity) = (validation.port(), validity.as_secs());
     format!(
         r#"{{"pebble": {{
             "listenAddress": "{directory}",
@@ -166,7 +179,7 @@ fn pebble_config(
             "tlsPort": {tls_port},
             "retryAfter": {{"authz": 1, "order": 1}},
             "keyAlgorithm": "ecdsa",
-            "profiles": {{"default": {{"description": "default", "validityPeriod": 7776000}}}}
+            "profiles": {{"default": {{"description": "default", "validityPeriod": {validity}}}}}
         }}}}"#
     )
 }
@@ -188,10 +201,8 @@ fn wait_for_log(server: &mut ServerProcess, wanted: &str) {
 fn obtains_and_reuses_a_certificate_from_pebble() {
     let fixture = Fixture::new();
     let listen = free_address();
-    let pebble = Pebble::start(&fixture, listen);
-    let trusted = fs::read_to_string(fixture.path("ca.pem")).unwrap();
-    let root = get_over_tls(pebble.management, "/roots/0", &trusted).body;
-    let root = String::from_utf8(root).unwrap();
+    let pebble = Pebble::start(&fixture, listen, NINETY_DAYS);
+    let root = pebble.issuing_root(&fixture);
 
     let mut server = fixture.start(listen, &pebble.url());
     wait_for_log(&mut server, "acme: certificate saved");
@@ -202,4 +213,28 @@ fn obtains_and_reuses_a_certificate_from_pebble() {
     let mut restarted = fixture.start(listen, &pebble.url());
     wait_for_log(&mut restarted, "acme: using cached certificate");
     assert_eq!(get_over_tls(restarted.address, "/", &root).body, b"secure");
+}
+
+fn served_certificate(address: SocketAddr, root: &str) -> Vec<u8> {
+    let mut stream = open_tls(address, root);
+    stream.conn.complete_io(&mut stream.sock).unwrap();
+    stream.conn.peer_certificates().unwrap()[0].to_vec()
+}
+
+#[test]
+#[ignore = "needs a Pebble binary named by the PEBBLE variable"]
+fn renews_a_short_lived_certificate_without_a_restart() {
+    let fixture = Fixture::new();
+    let listen = free_address();
+    // The library renews short-lived certificates after half of their lifetime.
+    let pebble = Pebble::start(&fixture, listen, Duration::from_secs(20));
+    let root = pebble.issuing_root(&fixture);
+
+    let mut server = fixture.start(listen, &pebble.url());
+    wait_for_log(&mut server, "acme: new certificate in use");
+    let first = served_certificate(server.address, &root);
+    wait_for_log(&mut server, "acme: new certificate in use");
+    let renewed = served_certificate(server.address, &root);
+    assert!(first != renewed);
+    assert_eq!(get_over_tls(server.address, "/", &root).body, b"secure");
 }
