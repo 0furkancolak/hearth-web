@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 
 use clap::Parser;
-use web_server::{cli::Args, log, server::Server, shutdown};
+use hearth_web::{cli::Args, log, server::Server, shutdown};
 
 #[tokio::main]
 async fn main() -> ExitCode {

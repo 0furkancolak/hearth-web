@@ -7,7 +7,7 @@ use crate::config::{AcmeOptions, TlsMode};
 const ACME: [&str; 4] = ["--acme-domain", "example.test", "--acme-cache", "cache"];
 
 fn parse(arguments: &[&str]) -> Result<Args, clap::Error> {
-    Args::try_parse_from([&["web-server"], arguments].concat())
+    Args::try_parse_from([&["hearth-web"], arguments].concat())
 }
 
 fn acme_options(extra: &[&str]) -> AcmeOptions {

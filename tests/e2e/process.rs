@@ -18,7 +18,7 @@ pub struct ServerProcess {
 }
 
 fn command(root: &Path, arguments: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_web-server"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_hearth-web"));
     command.arg(root).args(arguments);
     command
 }

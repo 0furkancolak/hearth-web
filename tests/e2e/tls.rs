@@ -1,5 +1,6 @@
 use std::{fs, io::Write, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 
+use hearth_web::{config::TlsMode, server::Server};
 use rcgen::{CertifiedKey, generate_simple_self_signed};
 use tempfile::TempDir;
 use tokio_rustls::rustls::{
@@ -7,7 +8,6 @@ use tokio_rustls::rustls::{
     crypto::aws_lc_rs,
     pki_types::{CertificateDer, pem::PemObject},
 };
-use web_server::{config::TlsMode, server::Server};
 
 use crate::{
     client::{Response, connect, exchange, request_text},
@@ -37,7 +37,7 @@ impl Fixture {
         self.directory.path().join(name)
     }
 
-    fn config(&self, cert: &str, key: &str) -> web_server::config::Config {
+    fn config(&self, cert: &str, key: &str) -> hearth_web::config::Config {
         let mut config = config(&self.path("site"));
         config.tls = TlsMode::Files { cert: self.path(cert), key: self.path(key) };
         config

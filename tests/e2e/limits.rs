@@ -6,8 +6,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use hearth_web::config::Config;
 use tempfile::TempDir;
-use web_server::config::Config;
 
 use crate::{
     client::{PATIENCE, Response, connect, exchange, get, request_text},

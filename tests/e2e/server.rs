@@ -5,11 +5,11 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use tokio_util::sync::CancellationToken;
-use web_server::{
+use hearth_web::{
     config::{Config, Timeouts, TlsMode},
     server::Server,
 };
+use tokio_util::sync::CancellationToken;
 
 /// A server running in this process, stopped when dropped.
 pub struct TestServer {

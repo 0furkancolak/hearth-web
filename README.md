@@ -1,4 +1,4 @@
-# web-server
+# hearth-web
 
 Bir dizini HTTP veya HTTPS üzerinden sunan küçük bir komut satırı programı. Sertifikayı dosyadan okur ya da isterseniz ACME ile kendisi alır.
 
@@ -13,7 +13,7 @@ Rust 1.88 veya üstü ve bir C derleyicisi gerekir (`aws-lc-rs` için). macOS'ta
 
 ```console
 $ cargo build --release
-$ ./target/release/web-server site
+$ ./target/release/hearth-web site
 serving /home/ben/site on http://127.0.0.1:8080
 127.0.0.1 GET / 200
 127.0.0.1 GET /a.txt 206
@@ -28,15 +28,15 @@ Yerelde denemek için kendinden imzalı bir sertifika üretebilirsiniz:
 ```console
 $ openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 30 \
     -subj /CN=localhost -addext subjectAltName=DNS:localhost
-$ web-server site --cert cert.pem --key key.pem
+$ hearth-web site --cert cert.pem --key key.pem
 $ curl --cacert cert.pem -r 2-4 https://localhost:8080/a.txt
 ```
 
 ### ACME ile HTTPS
 
 ```console
-$ web-server site --listen 0.0.0.0:443 \
-    --acme-domain example.com --acme-email ben@example.com --acme-cache ~/.web-server-acme
+$ hearth-web site --listen 0.0.0.0:443 \
+    --acme-domain example.com --acme-email ben@example.com --acme-cache ~/.hearth-web-acme
 ```
 
 - Alan adı bu makineyi göstermeli ve 443 numaralı port internetten erişilebilir olmalıdır.
