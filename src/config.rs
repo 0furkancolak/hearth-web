@@ -1,12 +1,37 @@
 use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
+use hyper::header::HeaderValue;
+
 pub struct Config {
     pub root: PathBuf,
     pub listen: SocketAddr,
+    pub site: SiteOptions,
     pub tls: TlsMode,
-    pub hidden_files: HiddenFiles,
+    /// Plain HTTP address whose visitors are sent to HTTPS; needs a certificate.
+    pub redirect_http: Option<SocketAddr>,
+    /// Applies to each listening address on its own.
     pub max_connections: u16,
     pub timeouts: Timeouts,
+}
+
+pub struct SiteOptions {
+    pub hidden_files: HiddenFiles,
+    pub directories: Directories,
+    /// File inside the root that answers for paths that do not exist.
+    pub fallback: Option<String>,
+    /// Sent with files, but not with errors, redirects, listings or the fallback.
+    pub cache_control: HeaderValue,
+}
+
+impl Default for SiteOptions {
+    fn default() -> Self {
+        Self {
+            hidden_files: HiddenFiles::Refuse,
+            directories: Directories::IndexOnly,
+            fallback: None,
+            cache_control: HeaderValue::from_static("no-cache"),
+        }
+    }
 }
 
 /// What to do with paths that contain a name starting with a dot, such as `.env` or `.git`.
@@ -14,6 +39,13 @@ pub struct Config {
 pub enum HiddenFiles {
     Refuse,
     Serve,
+}
+
+/// What to show for a directory without an index file.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Directories {
+    IndexOnly,
+    List,
 }
 
 pub enum TlsMode {

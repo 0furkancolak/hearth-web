@@ -8,7 +8,7 @@ use tokio_rustls::rustls::{ClientConfig, RootCertStore, ServerConfig};
 use crate::{
     config::AcmeOptions,
     log,
-    tls::{HTTP_ALPN, crypto_provider, read_certificates},
+    tls::{self, crypto_provider, read_certificates},
 };
 
 const OWNER_ONLY: u32 = 0o700;
@@ -40,11 +40,8 @@ pub fn prepare(options: &AcmeOptions) -> anyhow::Result<(State, ServerConfig)> {
 /// One configuration serves both visitors and TLS-ALPN-01 validation: the resolver
 /// picks the challenge certificate when the client offers only the ACME protocol.
 fn server_config(state: &State) -> anyhow::Result<ServerConfig> {
-    let mut config = ServerConfig::builder_with_provider(crypto_provider())
-        .with_safe_default_protocol_versions()?
-        .with_no_client_auth()
-        .with_cert_resolver(state.resolver());
-    config.alpn_protocols = vec![HTTP_ALPN.to_vec(), ACME_TLS_ALPN_NAME.to_vec()];
+    let mut config = tls::server_config(state.resolver())?;
+    config.alpn_protocols.push(ACME_TLS_ALPN_NAME.to_vec());
     Ok(config)
 }
 

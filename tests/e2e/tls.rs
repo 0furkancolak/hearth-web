@@ -1,4 +1,12 @@
-use std::{fs, io::Write, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    fs,
+    io::Write,
+    net::{SocketAddr, TcpStream},
+    path::PathBuf,
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
 
 use hearth_web::{config::TlsMode, server::Server};
 use rcgen::{CertifiedKey, generate_simple_self_signed};
@@ -10,18 +18,19 @@ use tokio_rustls::rustls::{
 };
 
 use crate::{
-    client::{Response, connect, exchange, request_text},
+    client::{PATIENCE, Response, connect, exchange, request_text},
+    process::ServerProcess,
     server::{TestServer, config},
 };
 
 /// A site plus a self-signed certificate kept next to it, outside the root.
-struct Fixture {
+pub struct Fixture {
     directory: TempDir,
-    certificate: String,
+    pub certificate: String,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let CertifiedKey { cert, signing_key } =
             generate_simple_self_signed(["localhost".to_owned()]).unwrap();
@@ -33,7 +42,7 @@ impl Fixture {
         fixture
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub fn path(&self, name: &str) -> PathBuf {
         self.directory.path().join(name)
     }
 
@@ -45,6 +54,12 @@ impl Fixture {
 }
 
 pub fn get_over_tls(address: SocketAddr, target: &str, trusted_pem: &str) -> Response {
+    exchange(&mut open_tls(address, trusted_pem), &request_text("GET", target, &[]))
+}
+
+pub type ClientStream = StreamOwned<ClientConnection, TcpStream>;
+
+pub fn open_tls(address: SocketAddr, trusted_pem: &str) -> ClientStream {
     let mut roots = RootCertStore::empty();
     roots.add(CertificateDer::from_pem_slice(trusted_pem.as_bytes()).unwrap()).unwrap();
     let config = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
@@ -53,8 +68,7 @@ pub fn get_over_tls(address: SocketAddr, target: &str, trusted_pem: &str) -> Res
         .with_root_certificates(roots)
         .with_no_client_auth();
     let session = ClientConnection::new(Arc::new(config), "localhost".try_into().unwrap()).unwrap();
-    let mut stream = StreamOwned::new(session, connect(address));
-    exchange(&mut stream, &request_text("GET", target, &[]))
+    StreamOwned::new(session, connect(address))
 }
 
 #[test]
@@ -100,4 +114,37 @@ fn unusable_certificate_files_stop_the_start() {
         let outcome = runtime.block_on(Server::bind(fixture.config(cert, key)));
         assert!(outcome.is_err(), "{cert} with {key} should be rejected");
     }
+}
+
+/// Whether a new connection gets exactly this certificate.
+fn presents(address: SocketAddr, certificate: &str) -> bool {
+    let mut stream = open_tls(address, certificate);
+    stream.write_all(request_text("GET", "/", &[]).as_bytes()).is_ok()
+}
+
+fn wait_until(what: &str, condition: impl Fn() -> bool) {
+    let deadline = Instant::now() + PATIENCE;
+    while !condition() {
+        assert!(Instant::now() < deadline, "timed out waiting until {what}");
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn renewed_certificate_files_are_loaded_and_broken_ones_ignored() {
+    let (fixture, renewed) = (Fixture::new(), Fixture::new());
+    let paths = ["cert.pem", "key.pem"].map(|name| fixture.path(name));
+    let arguments = ["--cert", paths[0].to_str().unwrap(), "--key", paths[1].to_str().unwrap()];
+    let server = ServerProcess::start(&fixture.path("site"), "127.0.0.1:0", &arguments);
+    let address = server.address;
+    assert!(presents(address, &fixture.certificate));
+
+    fs::write(&paths[0], "garbage").unwrap();
+    server.wait_for_error("keeping the current certificate");
+    assert!(presents(address, &fixture.certificate));
+
+    fs::copy(renewed.path("cert.pem"), &paths[0]).unwrap();
+    fs::copy(renewed.path("key.pem"), &paths[1]).unwrap();
+    wait_until("the new certificate is used", || presents(address, &renewed.certificate));
+    assert!(!presents(address, &fixture.certificate));
 }

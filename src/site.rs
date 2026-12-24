@@ -10,9 +10,19 @@ use cap_std::{
     fs::{Dir, OpenOptions, OpenOptionsExt},
 };
 
-use crate::{conditional::Validators, config::HiddenFiles, request_path::RequestPath};
+use hyper::header::HeaderValue;
+
+use crate::{
+    conditional::Validators,
+    config::{Directories, HiddenFiles, SiteOptions},
+    listing::{Entry, Listing},
+    request_path::RequestPath,
+};
 
 const INDEX_FILE: &str = "index.html";
+const NOT_FOUND_FILE: &str = "404.html";
+/// Bounds the work and memory one listing can take.
+const MAX_LISTED: usize = 10_000;
 
 /// The served directory. `Dir` resolves every path, including symlinks, beneath
 /// its own handle, so a swapped symlink cannot escape between a check and an open.
@@ -20,6 +30,9 @@ pub struct Site {
     directory: Dir,
     root: PathBuf,
     hidden_files: HiddenFiles,
+    directories: Directories,
+    fallback: Option<RequestPath>,
+    cache_control: HeaderValue,
 }
 
 pub struct OpenFile {
@@ -31,15 +44,42 @@ pub struct OpenFile {
 
 pub enum Found {
     File(OpenFile),
+    /// Nothing is there, but the application page takes over.
+    Fallback(OpenFile),
+    Listing(Listing),
     /// A directory was requested without its trailing slash, which would break relative links.
     DirectoryWithoutSlash,
+    /// Nothing is there; carries the custom error page if the site has one.
+    Missing(Option<OpenFile>),
 }
 
 impl Site {
-    pub fn open(root: &Path, hidden_files: HiddenFiles) -> anyhow::Result<Self> {
+    pub fn open(root: &Path, options: SiteOptions) -> anyhow::Result<Self> {
         let describe = || format!("cannot serve {}", root.display());
-        let directory = Dir::open_ambient_dir(root, ambient_authority()).with_context(describe)?;
-        Ok(Self { directory, root: root.canonicalize().with_context(describe)?, hidden_files })
+        let mut site = Self {
+            directory: Dir::open_ambient_dir(root, ambient_authority()).with_context(describe)?,
+            root: root.canonicalize().with_context(describe)?,
+            hidden_files: options.hidden_files,
+            directories: options.directories,
+            fallback: None,
+            cache_control: options.cache_control,
+        };
+        if let Some(name) = options.fallback {
+            site.fallback = Some(site.check_fallback(&name)?);
+        }
+        Ok(site)
+    }
+
+    /// The fallback goes through the same checks as a request, so it cannot expose anything new.
+    fn check_fallback(&self, name: &str) -> anyhow::Result<RequestPath> {
+        let path = RequestPath::from_file_name(name).ok().filter(|path| !self.is_refused(path));
+        let is_file = |path: &RequestPath| matches!(self.look_up(path), Ok(Found::File(_)));
+        path.filter(is_file)
+            .with_context(|| format!("--fallback {name} is not a servable file in the served directory"))
+    }
+
+    pub fn cache_control(&self) -> &HeaderValue {
+        &self.cache_control
     }
 
     pub fn root(&self) -> &Path {
@@ -59,17 +99,73 @@ impl Site {
     }
 
     pub fn find(&self, request: &RequestPath) -> io::Result<Found> {
-        if self.hidden_files == HiddenFiles::Refuse && request.is_hidden() {
-            return Err(ErrorKind::NotFound.into());
+        if self.is_refused(request) {
+            return Ok(self.missing());
         }
+        match self.look_up(request) {
+            Err(error) if is_missing(&error) => Ok(self.fall_back()),
+            outcome => outcome,
+        }
+    }
+
+    fn is_refused(&self, request: &RequestPath) -> bool {
+        self.hidden_files == HiddenFiles::Refuse && request.is_hidden()
+    }
+
+    fn look_up(&self, request: &RequestPath) -> io::Result<Found> {
         let path = request.relative();
         let is_directory = self.directory.metadata(&path)?.is_dir();
         match (is_directory, request.has_trailing_slash()) {
-            (true, true) => self.open_file(&path.join(INDEX_FILE)).map(Found::File),
+            (true, true) => self.open_directory(request),
             (true, false) => Ok(Found::DirectoryWithoutSlash),
             (false, true) => Err(ErrorKind::NotFound.into()),
             (false, false) => self.open_file(&path).map(Found::File),
         }
+    }
+
+    fn open_directory(&self, request: &RequestPath) -> io::Result<Found> {
+        match self.open_file(&request.relative().join(INDEX_FILE)) {
+            Err(error) if is_missing(&error) && self.directories == Directories::List => {
+                self.list(request).map(Found::Listing)
+            }
+            outcome => outcome.map(Found::File),
+        }
+    }
+
+    fn list(&self, request: &RequestPath) -> io::Result<Listing> {
+        let directory = self.directory.open_dir(request.relative())?;
+        let mut entries = Vec::new();
+        for item in directory.entries()? {
+            // Names that are not UTF-8 are skipped because they cannot be requested either.
+            let Ok(name) = item?.file_name().into_string() else {
+                continue;
+            };
+            if self.hidden_files == HiddenFiles::Refuse && request.is_hidden_child(&name) {
+                continue;
+            }
+            // Resolved from the root like a request, which leaves out links that lead outside.
+            if let Ok(metadata) = self.directory.metadata(request.relative().join(&name)) {
+                entries.push(Entry { name, is_directory: metadata.is_dir() });
+            }
+            if entries.len() > MAX_LISTED {
+                break;
+            }
+        }
+        let is_shortened = entries.len() > MAX_LISTED;
+        entries.truncate(MAX_LISTED);
+        entries.sort_by(|a, b| b.is_directory.cmp(&a.is_directory).then_with(|| a.name.cmp(&b.name)));
+        Ok(Listing { title: request.display(), is_root: request.is_root(), entries, is_shortened })
+    }
+
+    fn fall_back(&self) -> Found {
+        match self.fallback.as_ref().map(|path| self.open_file(&path.relative())) {
+            Some(Ok(file)) => Found::Fallback(file),
+            _ => self.missing(),
+        }
+    }
+
+    fn missing(&self) -> Found {
+        Found::Missing(self.open_file(Path::new(NOT_FOUND_FILE)).ok())
     }
 
     fn open_file(&self, path: &Path) -> io::Result<OpenFile> {
@@ -98,6 +194,10 @@ impl Site {
         }
         Ok(file)
     }
+}
+
+fn is_missing(error: &io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::InvalidFilename)
 }
 
 /// Like `canonicalize`, but accepts a path whose last parts are still to be created.

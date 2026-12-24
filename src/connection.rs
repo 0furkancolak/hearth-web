@@ -12,12 +12,7 @@ use tokio_io_timeout::TimeoutStream;
 use tokio_rustls::{TlsAcceptor, server::TlsStream};
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    config::Timeouts,
-    log,
-    respond::{Body, respond},
-    site::Site,
-};
+use crate::{body::Body, config::Timeouts, log, respond::Service};
 
 /// Bounds the size of a request head; hyper answers 431 beyond it.
 const MAX_REQUEST_HEAD: usize = 16 * 1024;
@@ -27,22 +22,21 @@ type Tcp = Pin<Box<TimeoutStream<TcpStream>>>;
 /// Serves accepted connections, each with its own copy.
 #[derive(Clone)]
 pub struct ConnectionHandler {
-    pub site: Arc<Site>,
+    pub service: Service,
     pub tls: Option<TlsAcceptor>,
     pub timeouts: Arc<Timeouts>,
-    pub shutdown: CancellationToken,
 }
 
 impl ConnectionHandler {
-    pub async fn handle(self, tcp: TcpStream, peer: SocketAddr) {
+    pub async fn handle(self, tcp: TcpStream, peer: SocketAddr, shutdown: CancellationToken) {
         let tcp = self.with_write_timeout(tcp);
         let Some(acceptor) = self.tls.clone() else {
-            return self.serve_http(tcp, peer).await;
+            return self.serve_http(tcp, peer, &shutdown).await;
         };
         // A client that never finishes its handshake must not delay the shutdown.
-        let handshake = self.shutdown.run_until_cancelled(self.accept_tls(acceptor, tcp));
+        let handshake = shutdown.run_until_cancelled(self.accept_tls(acceptor, tcp));
         if let Some(Some(stream)) = handshake.await {
-            self.serve_http(stream, peer).await;
+            self.serve_http(stream, peer, &shutdown).await;
         }
     }
 
@@ -60,7 +54,12 @@ impl ConnectionHandler {
         (!is_acme_validation).then_some(stream)
     }
 
-    async fn serve_http(&self, stream: impl AsyncRead + AsyncWrite + Unpin, peer: SocketAddr) {
+    async fn serve_http(
+        &self,
+        stream: impl AsyncRead + AsyncWrite + Unpin,
+        peer: SocketAddr,
+        shutdown: &CancellationToken,
+    ) {
         let service = service_fn(|request| self.answer(request, peer));
         let connection = http1::Builder::new()
             .timer(TokioTimer::new())
@@ -69,7 +68,7 @@ impl ConnectionHandler {
             .serve_connection(TokioIo::new(stream), service);
         tokio::pin!(connection);
         // Errors here mean the client left, stalled or sent an invalid request, which is routine.
-        let finished = self.shutdown.run_until_cancelled(connection.as_mut()).await;
+        let finished = shutdown.run_until_cancelled(connection.as_mut()).await;
         if finished.is_none() {
             connection.as_mut().graceful_shutdown();
             let _ = connection.await;
@@ -81,7 +80,7 @@ impl ConnectionHandler {
         request: Request<Incoming>,
         peer: SocketAddr,
     ) -> Result<Response<Body>, Infallible> {
-        let response = respond(self.site.clone(), &request).await;
+        let response = self.service.respond(&request).await;
         // The query is left out because it may carry tokens.
         let (method, path, status) = (request.method(), request.uri().path(), response.status().as_u16());
         log::info(format_args!("{} {method} {path} {status}", peer.ip()));

@@ -188,7 +188,7 @@ fn hidden_files_need_an_explicit_option() {
     assert_eq!(get(server.address, "/.well-known/config").status, 200);
 
     let mut config = config(root.path());
-    config.hidden_files = HiddenFiles::Serve;
+    config.site.hidden_files = HiddenFiles::Serve;
     let server = TestServer::start(config);
     for target in hidden {
         assert_eq!(get(server.address, target).status, 200, "{target}");

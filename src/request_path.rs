@@ -31,6 +31,12 @@ impl RequestPath {
         Ok(Self { segments, has_trailing_slash: url_path.ends_with('/') })
     }
 
+    /// Accepts a relative file name as typed by the operator, without percent-encoding.
+    pub fn from_file_name(name: &str) -> Result<Self, InvalidPath> {
+        let encoded: Vec<_> = name.split('/').map(escape_segment).collect();
+        Self::parse(&format!("/{}", encoded.join("/")))
+    }
+
     pub fn has_trailing_slash(&self) -> bool {
         self.has_trailing_slash
     }
@@ -39,6 +45,20 @@ impl RequestPath {
     pub fn is_hidden(&self) -> bool {
         let public_prefix = usize::from(self.segments.first().is_some_and(|name| name == WELL_KNOWN));
         self.segments.iter().skip(public_prefix).any(|name| name.starts_with('.'))
+    }
+
+    pub fn is_root(&self) -> bool {
+        self.segments.is_empty()
+    }
+
+    /// Whether an entry of this directory counts as hidden.
+    pub fn is_hidden_child(&self, name: &str) -> bool {
+        name.starts_with('.') && !(self.is_root() && name == WELL_KNOWN)
+    }
+
+    /// Decoded form for people to read. It must be escaped before it is put into HTML.
+    pub fn display(&self) -> String {
+        format!("/{}", self.segments.join("/"))
     }
 
     /// Path relative to the served root; `.` for the root itself.
@@ -51,11 +71,16 @@ impl RequestPath {
     pub fn directory_url(&self) -> String {
         let mut url = String::from("/");
         for segment in &self.segments {
-            url.extend(utf8_percent_encode(segment, ESCAPED_IN_SEGMENT));
+            url.push_str(&escape_segment(segment));
             url.push('/');
         }
         url
     }
+}
+
+/// Encodes a file name for a URL, including `:` and `/`, so it cannot be read as a scheme or a path.
+pub fn escape_segment(name: &str) -> String {
+    utf8_percent_encode(name, ESCAPED_IN_SEGMENT).to_string()
 }
 
 fn decode_segment(raw: &str) -> Result<String, InvalidPath> {

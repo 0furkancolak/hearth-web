@@ -2,10 +2,11 @@ use std::{net::SocketAddr, path::PathBuf};
 
 use anyhow::{Context, ensure};
 use clap::{Parser, value_parser};
+use hyper::header::HeaderValue;
 use rustls_acme::acme::{LETS_ENCRYPT_PRODUCTION_DIRECTORY, LETS_ENCRYPT_STAGING_DIRECTORY};
 use tokio_rustls::rustls::pki_types::DnsName;
 
-use crate::config::{AcmeOptions, Config, HiddenFiles, Timeouts, TlsMode};
+use crate::config::{AcmeOptions, Config, Directories, HiddenFiles, SiteOptions, Timeouts, TlsMode};
 
 /// Serve a directory over HTTP or HTTPS.
 #[derive(Parser)]
@@ -19,13 +20,29 @@ pub struct Args {
     #[arg(long, value_name = "IP:PORT", default_value = "127.0.0.1:8080", value_parser = parse_listen_address)]
     listen: SocketAddr,
 
-    /// Connections served at the same time; further clients wait
+    /// Connections served at the same time per listening address; further clients wait
     #[arg(long, value_name = "COUNT", default_value = "100", value_parser = value_parser!(u16).range(1..))]
     max_connections: u16,
 
     /// Also serve files and directories whose name starts with a dot, such as .env and .git
     #[arg(long)]
     serve_hidden: bool,
+
+    /// Show the contents of directories that have no index.html
+    #[arg(long)]
+    list: bool,
+
+    /// File in ROOT to answer with when a path does not exist, for single-page applications
+    #[arg(long, value_name = "FILE")]
+    fallback: Option<String>,
+
+    /// Cache-Control header sent with files
+    #[arg(long, value_name = "VALUE", default_value = "no-cache")]
+    cache_control: HeaderValue,
+
+    /// Also listen here for plain HTTP and redirect visitors to HTTPS
+    #[arg(long, value_name = "IP:PORT", value_parser = parse_listen_address)]
+    redirect_http: Option<SocketAddr>,
 
     /// PEM certificate chain; enables HTTPS
     #[arg(long, value_name = "FILE", requires = "key", conflicts_with = "acme_domain")]
@@ -62,42 +79,57 @@ pub struct Args {
 
 impl Args {
     pub fn into_config(self) -> anyhow::Result<Config> {
+        let tls = self.tls_mode()?;
+        ensure!(
+            self.redirect_http.is_none() || !matches!(tls, TlsMode::Off),
+            "--redirect-http needs --cert and --key or --acme-domain"
+        );
         Ok(Config {
-            root: self.root.clone(),
+            site: self.site_options(),
+            root: self.root,
             listen: self.listen,
             max_connections: self.max_connections,
-            hidden_files: if self.serve_hidden { HiddenFiles::Serve } else { HiddenFiles::Refuse },
+            redirect_http: self.redirect_http,
             timeouts: Timeouts::default(),
-            tls: self.into_tls_mode()?,
+            tls,
         })
     }
 
-    fn into_tls_mode(self) -> anyhow::Result<TlsMode> {
+    fn site_options(&self) -> SiteOptions {
+        SiteOptions {
+            hidden_files: if self.serve_hidden { HiddenFiles::Serve } else { HiddenFiles::Refuse },
+            directories: if self.list { Directories::List } else { Directories::IndexOnly },
+            fallback: self.fallback.clone(),
+            cache_control: self.cache_control.clone(),
+        }
+    }
+
+    fn tls_mode(&self) -> anyhow::Result<TlsMode> {
         if let (Some(cert), Some(key)) = (self.cert.clone(), self.key.clone()) {
             return Ok(TlsMode::Files { cert, key });
         }
         if self.acme_domain.is_empty() {
             return Ok(TlsMode::Off);
         }
-        self.into_acme_options().map(TlsMode::Acme)
+        self.acme_options().map(TlsMode::Acme)
     }
 
-    fn into_acme_options(self) -> anyhow::Result<AcmeOptions> {
+    fn acme_options(&self) -> anyhow::Result<AcmeOptions> {
         for domain in &self.acme_domain {
             validate_domain(domain)?;
         }
-        let directory_url = match self.acme_directory {
-            Some(url) => url,
+        let directory_url = match &self.acme_directory {
+            Some(url) => url.clone(),
             None if self.acme_production => LETS_ENCRYPT_PRODUCTION_DIRECTORY.to_owned(),
             None => LETS_ENCRYPT_STAGING_DIRECTORY.to_owned(),
         };
         ensure!(directory_url.starts_with("https://"), "--acme-directory must be an https:// URL");
         Ok(AcmeOptions {
-            domains: self.acme_domain,
-            email: self.acme_email,
-            cache: self.acme_cache.context("--acme-cache is required with --acme-domain")?,
+            domains: self.acme_domain.clone(),
+            email: self.acme_email.clone(),
+            cache: self.acme_cache.clone().context("--acme-cache is required with --acme-domain")?,
             directory_url,
-            directory_ca: self.acme_ca,
+            directory_ca: self.acme_ca.clone(),
         })
     }
 }

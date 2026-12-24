@@ -27,7 +27,7 @@ fn defaults_to_plain_http_on_loopback() {
 
 #[test]
 fn hidden_files_are_served_only_on_request() {
-    let hidden_files = |arguments| parse(arguments).unwrap().into_config().unwrap().hidden_files;
+    let hidden_files = |arguments| parse(arguments).unwrap().into_config().unwrap().site.hidden_files;
     assert!(hidden_files(&[]) == HiddenFiles::Refuse);
     assert!(hidden_files(&["--serve-hidden"]) == HiddenFiles::Serve);
 }

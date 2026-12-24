@@ -2,8 +2,12 @@
 
 mod acme;
 mod client;
+mod compression;
 mod files;
 mod limits;
+mod listing;
+mod pages;
 mod process;
+mod redirect;
 mod server;
 mod tls;

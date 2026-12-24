@@ -9,6 +9,7 @@ use hyper::{
 const HTTP_DATE_LIMIT: Duration = Duration::from_secs(253_402_300_800);
 
 /// Values that identify one version of a file.
+#[derive(Clone)]
 pub struct Validators {
     pub etag: String,
     /// Whole seconds, or `None` when the time cannot be written as an HTTP date.
@@ -18,6 +19,13 @@ pub struct Validators {
 impl Validators {
     pub fn new(modified: SystemTime, length: u64) -> Self {
         Self { etag: etag(modified, length), last_modified: http_time(modified) }
+    }
+
+    /// Validators of a compressed copy. The tag is weak because another version of the
+    /// compressor may produce other bytes from the same file.
+    pub fn for_encoding(&self, encoding: &str) -> Self {
+        let tag = self.etag.trim_matches('"');
+        Self { etag: format!("W/\"{tag}-{encoding}\""), last_modified: self.last_modified }
     }
 
     pub fn is_not_modified(&self, headers: &HeaderMap) -> bool {
@@ -47,8 +55,13 @@ impl Validators {
             .filter_map(|value| value.to_str().ok())
             .flat_map(|value| value.split(','))
             .map(str::trim)
-            .any(|candidate| candidate == "*" || candidate.trim_start_matches("W/") == self.etag)
+            .any(|candidate| candidate == "*" || opaque_tag(candidate) == opaque_tag(&self.etag))
     }
+}
+
+/// `If-None-Match` ignores whether tags are weak.
+fn opaque_tag(etag: &str) -> &str {
+    etag.strip_prefix("W/").unwrap_or(etag)
 }
 
 fn etag(modified: SystemTime, length: u64) -> String {

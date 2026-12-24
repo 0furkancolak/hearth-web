@@ -4,7 +4,8 @@ use std::{
     net::SocketAddr,
     path::Path,
     process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio},
-    thread,
+    sync::{Arc, Mutex},
+    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
@@ -15,6 +16,8 @@ pub struct ServerProcess {
     child: Child,
     pub stdout: Option<BufReader<ChildStdout>>,
     pub address: SocketAddr,
+    errors: Arc<Mutex<String>>,
+    error_collector: Option<JoinHandle<()>>,
 }
 
 fn command(root: &Path, arguments: &[&str]) -> Command {
@@ -32,10 +35,12 @@ impl ServerProcess {
             .spawn()
             .unwrap();
         let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        let errors = Arc::default();
+        let error_collector = Some(collect_lines(child.stderr.take().unwrap(), Arc::clone(&errors)));
         let mut announcement = String::new();
         stdout.read_line(&mut announcement).unwrap();
         let address = announcement.trim().rsplit("//").next().unwrap().parse().unwrap();
-        Self { child, stdout: Some(stdout), address }
+        Self { child, stdout: Some(stdout), address, errors, error_collector }
     }
 
     pub fn signal(&self, signal: libc::c_int) {
@@ -55,12 +60,31 @@ impl ServerProcess {
         }
     }
 
+    /// Waits until standard error contains `wanted`.
+    pub fn wait_for_error(&self, wanted: &str) {
+        let deadline = Instant::now() + PATIENCE;
+        while !self.errors.lock().unwrap().contains(wanted) {
+            assert!(Instant::now() < deadline, "no {wanted:?} on standard error");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Everything written to standard error; call it after [`Self::wait`].
     pub fn stderr(&mut self) -> String {
-        let mut text = String::new();
-        self.child.stderr.take().unwrap().read_to_string(&mut text).unwrap();
-        text
+        if let Some(collector) = self.error_collector.take() {
+            collector.join().unwrap();
+        }
+        self.errors.lock().unwrap().clone()
     }
+}
+
+/// Copies lines as they arrive, so that waiting for one of them can time out.
+fn collect_lines(source: impl Read + Send + 'static, target: Arc<Mutex<String>>) -> JoinHandle<()> {
+    thread::spawn(move || {
+        for line in BufReader::new(source).lines().map_while(Result::ok) {
+            target.lock().unwrap().push_str(&(line + "\n"));
+        }
+    })
 }
 
 impl Drop for ServerProcess {
@@ -70,7 +94,7 @@ impl Drop for ServerProcess {
     }
 }
 
-fn run_to_end(root: &Path, arguments: &[&str]) -> Output {
+pub fn run_to_end(root: &Path, arguments: &[&str]) -> Output {
     command(root, arguments).output().unwrap()
 }
 

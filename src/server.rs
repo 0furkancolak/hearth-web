@@ -1,157 +1,123 @@
-use std::{io, net::SocketAddr, sync::Arc, time::Duration};
+use std::{io, net::SocketAddr, sync::Arc};
 
 use anyhow::Context;
-use tokio::{
-    net::{TcpListener, TcpStream},
-    sync::{AcquireError, OwnedSemaphorePermit, Semaphore},
-    task::JoinSet,
-    time::{Instant, sleep, timeout},
-};
+use futures_util::future::{BoxFuture, FutureExt, OptionFuture};
+use tokio::task::JoinSet;
 use tokio_rustls::{TlsAcceptor, rustls::ServerConfig};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     acme,
-    config::{Config, Timeouts, TlsMode},
+    certificate::FileCertificate,
+    config::{Config, TlsMode},
     connection::ConnectionHandler,
+    endpoint::{Endpoint, listen},
     log,
+    redirect::{HttpsRedirect, OwnHosts},
+    respond::Service,
     site::Site,
     tls,
 };
 
-/// Pause after a failed accept, typically because the process ran out of file descriptors.
-const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(100);
-
-/// Keeps a busy server from flooding the log with the same warning.
-const FULL_WARNING_INTERVAL: Duration = Duration::from_secs(60);
-
 pub struct Server {
-    listener: TcpListener,
     site: Arc<Site>,
-    tls: Option<TlsAcceptor>,
-    acme: Option<acme::State>,
-    max_connections: u16,
-    timeouts: Arc<Timeouts>,
+    main: Endpoint,
+    redirect: Option<Endpoint>,
+    certificate_upkeep: Option<BoxFuture<'static, ()>>,
+}
+
+/// Everything that follows from the chosen source of certificates.
+struct TlsSetup {
+    config: ServerConfig,
+    hosts: OwnHosts,
+    /// Renews or reloads the certificate for as long as it is polled.
+    upkeep: BoxFuture<'static, ()>,
 }
 
 impl Server {
     /// Checks the whole configuration and starts listening, without accepting anyone yet.
     pub async fn bind(config: Config) -> anyhow::Result<Self> {
-        let site = Site::open(&config.root, config.hidden_files)?;
-        let (tls, acme) = prepare_tls(&site, config.tls)?;
-        let listener = TcpListener::bind(config.listen)
-            .await
-            .with_context(|| format!("cannot listen on {}", config.listen))?;
-        Ok(Self {
+        let site = Arc::new(Site::open(&config.root, config.site)?);
+        let tls = prepare_tls(&site, config.tls)?;
+        let timeouts = Arc::new(config.timeouts);
+        let endpoint = |listener, tls, service| Endpoint {
             listener,
-            site: Arc::new(site),
-            tls: tls.map(|config| TlsAcceptor::from(Arc::new(config))),
-            acme,
+            handler: ConnectionHandler { service, tls, timeouts: Arc::clone(&timeouts) },
             max_connections: config.max_connections,
-            timeouts: Arc::new(config.timeouts),
-        })
+        };
+
+        let listener = listen(config.listen).await?;
+        let https_port = listener.local_addr()?.port();
+        let files = Service::Files(site.clone());
+        let Some(tls) = tls else {
+            anyhow::ensure!(config.redirect_http.is_none(), "redirecting to HTTPS needs a certificate");
+            return Ok(Self {
+                site,
+                main: endpoint(listener, None, files),
+                redirect: None,
+                certificate_upkeep: None,
+            });
+        };
+        let redirect = match config.redirect_http {
+            Some(address) => {
+                let service = HttpsRedirect { hosts: tls.hosts, https_port };
+                Some(endpoint(listen(address).await?, None, Service::HttpsRedirect(Arc::new(service))))
+            }
+            None => None,
+        };
+        let acceptor = TlsAcceptor::from(Arc::new(tls.config));
+        let main = endpoint(listener, Some(acceptor), files);
+        Ok(Self { site, main, redirect, certificate_upkeep: Some(tls.upkeep) })
     }
 
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
-        self.listener.local_addr()
+        self.main.local_addr()
     }
 
     /// Serves until `shutdown` is cancelled, then lets active responses finish within the grace period.
-    pub async fn run(mut self, shutdown: CancellationToken) {
+    pub async fn run(self, shutdown: CancellationToken) {
         self.announce();
+        // Aborted when dropped at the end of this function.
         let mut background = JoinSet::new();
-        if let Some(state) = self.acme.take() {
-            background.spawn(acme::drive(state));
+        if let Some(upkeep) = self.certificate_upkeep {
+            background.spawn(upkeep);
         }
-        let mut connections = JoinSet::new();
-        shutdown.run_until_cancelled(self.accept_forever(&mut connections, &shutdown)).await;
-        drop(self.listener);
-        log::info(format_args!("shutting down"));
-        // Whatever outlives the grace period is aborted when the set is dropped.
-        let _ = timeout(self.timeouts.shutdown_grace, wait_for_all(&mut connections)).await;
+        let redirect = OptionFuture::from(self.redirect.map(|endpoint| endpoint.serve(shutdown.clone())));
+        let farewell = shutdown.cancelled().map(|()| log::info(format_args!("shutting down")));
+        tokio::join!(self.main.serve(shutdown.clone()), redirect, farewell);
     }
 
     fn announce(&self) {
-        let scheme = if self.tls.is_some() { "https" } else { "http" };
-        if let Ok(address) = self.local_addr() {
+        let scheme = if self.main.handler.tls.is_some() { "https" } else { "http" };
+        if let Ok(address) = self.main.local_addr() {
             log::info(format_args!("serving {} on {scheme}://{address}", self.site.root().display()));
         }
-    }
-
-    async fn accept_forever(&self, connections: &mut JoinSet<()>, shutdown: &CancellationToken) {
-        let handler = ConnectionHandler {
-            site: self.site.clone(),
-            tls: self.tls.clone(),
-            timeouts: self.timeouts.clone(),
-            shutdown: shutdown.clone(),
-        };
-        let slots = Arc::new(Semaphore::new(self.max_connections.into()));
-        let mut last_warning = None;
-        // The semaphore is never closed, so acquiring only ends with the server.
-        while let Ok(slot) = self.acquire_slot(&slots, &mut last_warning).await {
-            let (tcp, peer) = self.accept().await;
-            let handler = handler.clone();
-            connections.spawn(async move {
-                handler.handle(tcp, peer).await;
-                drop(slot);
-            });
-            discard_finished(connections);
-        }
-    }
-
-    async fn acquire_slot(
-        &self,
-        slots: &Arc<Semaphore>,
-        last_warning: &mut Option<Instant>,
-    ) -> Result<OwnedSemaphorePermit, AcquireError> {
-        let is_full = slots.available_permits() == 0;
-        let warned_recently = last_warning.is_some_and(|time| time.elapsed() < FULL_WARNING_INTERVAL);
-        if is_full && !warned_recently {
-            let limit = self.max_connections;
-            log::warning(format_args!(
-                "all {limit} connections are in use, new clients wait; see --max-connections"
-            ));
-            *last_warning = Some(Instant::now());
-        }
-        slots.clone().acquire_owned().await
-    }
-
-    async fn accept(&self) -> (TcpStream, SocketAddr) {
-        loop {
-            match self.listener.accept().await {
-                Ok(accepted) => return accepted,
-                Err(error) => {
-                    log::error(format_args!("cannot accept connection: {error}"));
-                    sleep(ACCEPT_RETRY_DELAY).await;
-                }
-            }
+        if let Some(Ok(address)) = self.redirect.as_ref().map(Endpoint::local_addr) {
+            log::info(format_args!("redirecting http://{address} to https"));
         }
     }
 }
 
-fn prepare_tls(site: &Site, mode: TlsMode) -> anyhow::Result<(Option<ServerConfig>, Option<acme::State>)> {
+fn prepare_tls(site: &Site, mode: TlsMode) -> anyhow::Result<Option<TlsSetup>> {
     match mode {
-        TlsMode::Off => Ok((None, None)),
+        TlsMode::Off => Ok(None),
         TlsMode::Files { cert, key } => {
             // A certificate file may also contain the private key.
             site.ensure_outside(&cert)?;
             site.ensure_outside(&key)?;
-            Ok((Some(tls::config_from_files(&cert, &key)?), None))
+            let certificate = Arc::new(FileCertificate::load(cert, key)?);
+            Ok(Some(TlsSetup {
+                config: tls::server_config(certificate.clone())?,
+                hosts: OwnHosts::Certificate(certificate.clone()),
+                upkeep: certificate.watch().boxed(),
+            }))
         }
         TlsMode::Acme(options) => {
             site.ensure_outside(&options.cache)?;
             let (state, config) = acme::prepare(&options)?;
-            acme::create_cache_directory(&options.cache)?;
-            Ok((Some(config), Some(state)))
+            acme::create_cache_directory(&options.cache).context("cannot prepare ACME")?;
+            let hosts = OwnHosts::Domains(options.domains);
+            Ok(Some(TlsSetup { config, hosts, upkeep: acme::drive(state).boxed() }))
         }
     }
-}
-
-/// Frees the results of finished connections, which would otherwise pile up.
-fn discard_finished(connections: &mut JoinSet<()>) {
-    while connections.try_join_next().is_some() {}
-}
-
-async fn wait_for_all(connections: &mut JoinSet<()>) {
-    while connections.join_next().await.is_some() {}
 }
