@@ -12,14 +12,14 @@ Bir dizini HTTP veya HTTPS üzerinden sunan küçük bir komut satırı program�
 Rust 1.88 veya üstü ve bir C derleyicisi gerekir (`aws-lc-rs` için). macOS'ta `xcode-select --install` yeterli olmalıdır.
 
 ```console
-$ cargo build --release
-$ ./target/release/hearth-web site
+$ cargo install --path .
+$ hearth-web site
 serving /home/ben/site on http://127.0.0.1:8080
 127.0.0.1 GET / 200
 127.0.0.1 GET /a.txt 206
 ```
 
-`Ctrl-C` ile durdurabilirsiniz. Bütün seçenekleri `--help` gösterir.
+`cargo install` komutu `hearth-web`'i `~/.cargo/bin` dizinine kurar; bu dizin `PATH` içinde olmalıdır. `Ctrl-C` ile durdurabilirsiniz. Bütün seçenekleri `--help` gösterir.
 
 ### Sertifika dosyasıyla HTTPS
 
@@ -58,10 +58,11 @@ $ hearth-web site --listen 0.0.0.0:443 \
 
 - **Dizin sınırı:** Dosyalar `cap-std` ile kök dizinin tanıtıcısı üzerinden açılır. Denetim açma işleminin parçasıdır; araya girip bağlantıyı değiştirmek işe yaramaz. Dışarı çıkan bağlantılar 403 alır.
 - **ETag:** Değişiklik zamanı (nanosaniye) ve boyuttan üretilir, dosya içeriği okunmaz.
+- **Önbellek:** Bütün yanıtlar `Cache-Control: no-cache` taşır. Tarayıcı dosyayı saklar ama her kullanımda sunucuya sorar; değişmemişse yalnızca kısa bir 304 alır. Yönlendirmeler de bu kurala uyar, böylece bir dizin sonradan dosyaya dönüşürse tarayıcı eski adrese takılmaz.
 - **ACME:** TLS-ALPN-01 doğrulaması aynı port üzerinden yapılır, 80 numaralı port gerekmez. Hesap anahtarı ve sertifika `--acme-cache` dizininde yalnızca sizin okuyabileceğiniz dosyalarda durur. Alma başarısız olursa artan aralıklarla yeniden denenir, sunucu çalışmayı sürdürür.
 - **Noktayla başlayan adlar:** `.env` ve `.git/config` gibi yollar 404 alır. En üstteki `.well-known` bunun dışındadır. Hepsini sunmak için `--serve-hidden` kullanabilirsiniz.
 - **Özel anahtarlar:** `--cert` veya `--key` dosyası ya da `--acme-cache` dizini sunulan dizinin içindeyse program başlamaz. Sorgu dizgisi loga yazılmaz.
-- **Sınır değerler:** 100 eşzamanlı bağlantı (`--max-connections`, en çok 65535), 16 KiB istek başlığı, TLS el sıkışması için 10 saniye, istek başlığı ve boşta bekleme için 15 saniye, okumayan istemci için 30 saniye. Kapanırken süren indirmelere 5 saniye tanınır; takılı kalan disk işlemleri beklenmez.
+- **Sınır değerler:** 100 eşzamanlı bağlantı (`--max-connections`, en çok 65535; dolunca dakikada en çok bir uyarı yazılır ve yeni istemciler bekler), 16 KiB istek başlığı, TLS el sıkışması için 10 saniye, istek başlığı ve boşta bekleme için 15 saniye, okumayan istemci için 30 saniye. Kapanırken süren indirmelere 5 saniye tanınır; takılı kalan disk işlemleri beklenmez.
 
 ## Testler
 

@@ -10,8 +10,8 @@ use hyper::{
     HeaderMap, Method, Request, Response, StatusCode,
     body::Frame,
     header::{
-        ACCEPT_RANGES, ALLOW, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, HeaderValue, LAST_MODIFIED,
-        LOCATION, RANGE, X_CONTENT_TYPE_OPTIONS,
+        ACCEPT_RANGES, ALLOW, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, HeaderValue,
+        LAST_MODIFIED, LOCATION, RANGE, X_CONTENT_TYPE_OPTIONS,
     },
 };
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -35,6 +35,9 @@ pub async fn respond<B>(site: Arc<Site>, request: &Request<B>) -> Response<Body>
         Method::GET | Method::HEAD => answer(site, request).await.unwrap_or_else(|error| failure(&error)),
         _ => method_not_allowed(),
     };
+    // Without this, browsers guess a lifetime from Last-Modified and keep showing old files. It also
+    // covers redirects, which would otherwise be remembered after a directory becomes a file.
+    response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     response.headers_mut().insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     response
 }

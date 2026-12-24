@@ -47,8 +47,9 @@ impl Site {
     }
 
     /// Refuses to start when a file holding a private key would be downloadable.
+    /// The path does not have to exist yet.
     pub fn ensure_outside(&self, secret: &Path) -> anyhow::Result<()> {
-        let resolved = secret.canonicalize().with_context(|| format!("cannot open {}", secret.display()))?;
+        let resolved = resolve(secret).with_context(|| format!("cannot resolve {}", secret.display()))?;
         ensure!(
             !resolved.starts_with(&self.root),
             "{} is inside the served directory; move it elsewhere",
@@ -96,6 +97,21 @@ impl Site {
             return Err(ErrorKind::NotFound.into());
         }
         Ok(file)
+    }
+}
+
+/// Like `canonicalize`, but accepts a path whose last parts are still to be created.
+fn resolve(path: &Path) -> io::Result<PathBuf> {
+    match path.canonicalize() {
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            // There is no name when the missing part ends in `..`, whose meaning is unknown until it exists.
+            let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+                return Err(error);
+            };
+            let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+            Ok(resolve(parent)?.join(name))
+        }
+        outcome => outcome,
     }
 }
 

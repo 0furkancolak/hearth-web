@@ -3,9 +3,9 @@ use std::{io, net::SocketAddr, sync::Arc, time::Duration};
 use anyhow::Context;
 use tokio::{
     net::{TcpListener, TcpStream},
-    sync::Semaphore,
+    sync::{AcquireError, OwnedSemaphorePermit, Semaphore},
     task::JoinSet,
-    time::{sleep, timeout},
+    time::{Instant, sleep, timeout},
 };
 use tokio_rustls::{TlsAcceptor, rustls::ServerConfig};
 use tokio_util::sync::CancellationToken;
@@ -21,6 +21,9 @@ use crate::{
 
 /// Pause after a failed accept, typically because the process ran out of file descriptors.
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(100);
+
+/// Keeps a busy server from flooding the log with the same warning.
+const FULL_WARNING_INTERVAL: Duration = Duration::from_secs(60);
 
 pub struct Server {
     listener: TcpListener,
@@ -83,8 +86,9 @@ impl Server {
             shutdown: shutdown.clone(),
         };
         let slots = Arc::new(Semaphore::new(self.max_connections.into()));
+        let mut last_warning = None;
         // The semaphore is never closed, so acquiring only ends with the server.
-        while let Ok(slot) = slots.clone().acquire_owned().await {
+        while let Ok(slot) = self.acquire_slot(&slots, &mut last_warning).await {
             let (tcp, peer) = self.accept().await;
             let handler = handler.clone();
             connections.spawn(async move {
@@ -93,6 +97,23 @@ impl Server {
             });
             discard_finished(connections);
         }
+    }
+
+    async fn acquire_slot(
+        &self,
+        slots: &Arc<Semaphore>,
+        last_warning: &mut Option<Instant>,
+    ) -> Result<OwnedSemaphorePermit, AcquireError> {
+        let is_full = slots.available_permits() == 0;
+        let warned_recently = last_warning.is_some_and(|time| time.elapsed() < FULL_WARNING_INTERVAL);
+        if is_full && !warned_recently {
+            let limit = self.max_connections;
+            log::warning(format_args!(
+                "all {limit} connections are in use, new clients wait; see --max-connections"
+            ));
+            *last_warning = Some(Instant::now());
+        }
+        slots.clone().acquire_owned().await
     }
 
     async fn accept(&self) -> (TcpStream, SocketAddr) {
@@ -118,9 +139,9 @@ fn prepare_tls(site: &Site, mode: TlsMode) -> anyhow::Result<(Option<ServerConfi
             Ok((Some(tls::config_from_files(&cert, &key)?), None))
         }
         TlsMode::Acme(options) => {
-            acme::create_cache_directory(&options.cache)?;
             site.ensure_outside(&options.cache)?;
             let (state, config) = acme::prepare(&options)?;
+            acme::create_cache_directory(&options.cache)?;
             Ok((Some(config), Some(state)))
         }
     }

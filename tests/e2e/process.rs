@@ -120,3 +120,42 @@ fn reports_startup_errors() {
         assert!(String::from_utf8_lossy(&output.stderr).contains(message));
     }
 }
+
+#[test]
+fn explains_the_expected_listen_address() {
+    let root = tempfile::tempdir().unwrap();
+    for address in ["localhost:8080", "8080"] {
+        let output = run_to_end(root.path(), &["--listen", address]);
+        assert_eq!(output.status.code(), Some(2));
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert!(message.contains("IP:PORT") && message.contains("127.0.0.1:8080"), "{message}");
+    }
+}
+
+#[test]
+fn a_refused_acme_cache_is_not_created() {
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("site");
+    fs::create_dir(&root).unwrap();
+    let new_parts = ["site/new", "site/new/deeper", "other/../site/new"];
+    for cache in new_parts.map(|part| parent.path().join(part)) {
+        let output =
+            run_to_end(&root, &["--acme-domain", "localhost", "--acme-cache", cache.to_str().unwrap()]);
+        assert_eq!(output.status.code(), Some(1), "{}", cache.display());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0, "{}", cache.display());
+        assert!(!parent.path().join("other").exists());
+    }
+}
+
+#[test]
+fn warns_once_when_all_connections_are_taken() {
+    let root = tempfile::tempdir().unwrap();
+    let mut server = ServerProcess::start(root.path(), "127.0.0.1:0", &["--max-connections", "1"]);
+    for _ in 0..5 {
+        assert_eq!(get(server.address, "/").status, 404);
+    }
+    server.signal(libc::SIGTERM);
+    server.wait();
+    let errors = server.stderr();
+    assert_eq!(errors.matches("warning: all 1 connections are in use").count(), 1, "{errors}");
+}

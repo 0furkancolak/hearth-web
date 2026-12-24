@@ -194,3 +194,25 @@ fn hidden_files_need_an_explicit_option() {
         assert_eq!(get(server.address, target).status, 200, "{target}");
     }
 }
+
+#[test]
+fn browsers_must_revalidate_every_response() {
+    let root = site();
+    let server = TestServer::serving(root.path());
+    let etag = get(server.address, "/digits.txt").header("etag").unwrap().to_owned();
+    let cases = [
+        ("/digits.txt", ("Accept", "*/*"), 200),
+        ("/digits.txt", ("Range", "bytes=0-1"), 206),
+        ("/digits.txt", ("If-None-Match", etag.as_str()), 304),
+        ("/docs", ("Accept", "*/*"), 301),
+        ("/missing", ("Accept", "*/*"), 404),
+    ];
+    for (target, header, status) in cases {
+        let response = send(server.address, "GET", target, &[header]);
+        assert_eq!(
+            (response.status, response.header("cache-control")),
+            (status, Some("no-cache")),
+            "{target}"
+        );
+    }
+}

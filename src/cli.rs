@@ -16,7 +16,7 @@ pub struct Args {
     root: PathBuf,
 
     /// Address and port to listen on
-    #[arg(long, default_value = "127.0.0.1:8080")]
+    #[arg(long, value_name = "IP:PORT", default_value = "127.0.0.1:8080", value_parser = parse_listen_address)]
     listen: SocketAddr,
 
     /// Connections served at the same time; further clients wait
@@ -100,6 +100,10 @@ impl Args {
             directory_ca: self.acme_ca,
         })
     }
+}
+
+fn parse_listen_address(text: &str) -> Result<SocketAddr, &'static str> {
+    text.parse().map_err(|_| "expected IP:PORT, for example 127.0.0.1:8080")
 }
 
 fn validate_domain(domain: &str) -> anyhow::Result<()> {
