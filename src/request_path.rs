@@ -7,6 +7,9 @@ const ESCAPED_IN_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.'
 #[derive(Debug, PartialEq)]
 pub struct InvalidPath;
 
+/// Reserved at the top level by RFC 8615 for files that are meant to be public.
+const WELL_KNOWN: &str = ".well-known";
+
 /// A decoded URL path that is known to contain only plain file names.
 #[derive(Debug)]
 pub struct RequestPath {
@@ -30,6 +33,12 @@ impl RequestPath {
 
     pub fn has_trailing_slash(&self) -> bool {
         self.has_trailing_slash
+    }
+
+    /// Whether any name starts with a dot, apart from a top-level `.well-known`.
+    pub fn is_hidden(&self) -> bool {
+        let public_prefix = usize::from(self.segments.first().is_some_and(|name| name == WELL_KNOWN));
+        self.segments.iter().skip(public_prefix).any(|name| name.starts_with('.'))
     }
 
     /// Path relative to the served root; `.` for the root itself.

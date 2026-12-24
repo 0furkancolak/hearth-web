@@ -85,12 +85,15 @@ fn unusable_certificate_files_stop_the_start() {
     fs::write(fixture.path("garbage.pem"), "garbage").unwrap();
     fs::copy(other.path("key.pem"), fixture.path("other-key.pem")).unwrap();
     fs::copy(fixture.path("key.pem"), fixture.path("site/key.pem")).unwrap();
+    let combined = fs::read_to_string(fixture.path("key.pem")).unwrap() + &fixture.certificate;
+    fs::write(fixture.path("site/combined.pem"), combined).unwrap();
     let rejected = [
         ("missing.pem", "key.pem"),
         ("garbage.pem", "key.pem"),
         ("cert.pem", "garbage.pem"),
         ("cert.pem", "other-key.pem"),
         ("cert.pem", "site/key.pem"),
+        ("site/combined.pem", "key.pem"),
     ];
     let runtime = tokio::runtime::Runtime::new().unwrap();
     for (cert, key) in rejected {

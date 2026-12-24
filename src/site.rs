@@ -5,9 +5,12 @@ use std::{
 };
 
 use anyhow::{Context, ensure};
-use cap_std::{ambient_authority, fs::Dir};
+use cap_std::{
+    ambient_authority,
+    fs::{Dir, OpenOptions, OpenOptionsExt},
+};
 
-use crate::{conditional::Validators, request_path::RequestPath};
+use crate::{conditional::Validators, config::HiddenFiles, request_path::RequestPath};
 
 const INDEX_FILE: &str = "index.html";
 
@@ -16,6 +19,7 @@ const INDEX_FILE: &str = "index.html";
 pub struct Site {
     directory: Dir,
     root: PathBuf,
+    hidden_files: HiddenFiles,
 }
 
 pub struct OpenFile {
@@ -32,17 +36,17 @@ pub enum Found {
 }
 
 impl Site {
-    pub fn open(root: &Path) -> anyhow::Result<Self> {
+    pub fn open(root: &Path, hidden_files: HiddenFiles) -> anyhow::Result<Self> {
         let describe = || format!("cannot serve {}", root.display());
         let directory = Dir::open_ambient_dir(root, ambient_authority()).with_context(describe)?;
-        Ok(Self { directory, root: root.canonicalize().with_context(describe)? })
+        Ok(Self { directory, root: root.canonicalize().with_context(describe)?, hidden_files })
     }
 
     pub fn root(&self) -> &Path {
         &self.root
     }
 
-    /// Refuses to start when a private key or key directory would be downloadable.
+    /// Refuses to start when a file holding a private key would be downloadable.
     pub fn ensure_outside(&self, secret: &Path) -> anyhow::Result<()> {
         let resolved = secret.canonicalize().with_context(|| format!("cannot open {}", secret.display()))?;
         ensure!(
@@ -54,6 +58,9 @@ impl Site {
     }
 
     pub fn find(&self, request: &RequestPath) -> io::Result<Found> {
+        if self.hidden_files == HiddenFiles::Refuse && request.is_hidden() {
+            return Err(ErrorKind::NotFound.into());
+        }
         let path = request.relative();
         let is_directory = self.directory.metadata(&path)?.is_dir();
         match (is_directory, request.has_trailing_slash()) {
@@ -65,11 +72,11 @@ impl Site {
     }
 
     fn open_file(&self, path: &Path) -> io::Result<OpenFile> {
-        // Checked before opening because opening a FIFO blocks until a writer appears.
+        // Avoids touching devices and sockets; the check that counts is made on the opened file.
         if !self.directory.metadata(path)?.is_file() {
             return Err(ErrorKind::NotFound.into());
         }
-        let file = self.directory.open(path)?.into_std();
+        let file = self.open_without_blocking(path)?;
         let metadata = file.metadata()?;
         Ok(OpenFile {
             length: metadata.len(),
@@ -77,6 +84,18 @@ impl Site {
             content_type: content_type(path),
             file,
         })
+    }
+
+    /// A path can turn into a FIFO after it was checked, and a plain open would then wait
+    /// forever for a writer. Regular files are unaffected by `O_NONBLOCK`.
+    fn open_without_blocking(&self, path: &Path) -> io::Result<File> {
+        let mut options = OpenOptions::new();
+        options.read(true).custom_flags(libc::O_NONBLOCK);
+        let file = self.directory.open_with(path, &options)?.into_std();
+        if !file.metadata()?.is_file() {
+            return Err(ErrorKind::NotFound.into());
+        }
+        Ok(file)
     }
 }
 

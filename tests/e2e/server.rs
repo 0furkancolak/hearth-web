@@ -6,7 +6,7 @@ use std::{
 };
 
 use hearth_web::{
-    config::{Config, Timeouts, TlsMode},
+    config::{Config, HiddenFiles, Timeouts, TlsMode},
     server::Server,
 };
 use tokio_util::sync::CancellationToken;
@@ -23,6 +23,7 @@ pub fn config(root: &Path) -> Config {
         root: root.to_owned(),
         listen: "127.0.0.1:0".parse().unwrap(),
         tls: TlsMode::Off,
+        hidden_files: HiddenFiles::Refuse,
         max_connections: 100,
         timeouts: Timeouts::default(),
     }

@@ -59,8 +59,9 @@ $ hearth-web site --listen 0.0.0.0:443 \
 - **Dizin sınırı:** Dosyalar `cap-std` ile kök dizinin tanıtıcısı üzerinden açılır. Denetim açma işleminin parçasıdır; araya girip bağlantıyı değiştirmek işe yaramaz. Dışarı çıkan bağlantılar 403 alır.
 - **ETag:** Değişiklik zamanı (nanosaniye) ve boyuttan üretilir, dosya içeriği okunmaz.
 - **ACME:** TLS-ALPN-01 doğrulaması aynı port üzerinden yapılır, 80 numaralı port gerekmez. Hesap anahtarı ve sertifika `--acme-cache` dizininde yalnızca sizin okuyabileceğiniz dosyalarda durur. Alma başarısız olursa artan aralıklarla yeniden denenir, sunucu çalışmayı sürdürür.
-- **Gizli dosyalar:** `--key` dosyası veya `--acme-cache` dizini sunulan dizinin içindeyse program başlamaz. Sorgu dizgisi loga yazılmaz.
-- **Sınır değerler:** 100 eşzamanlı bağlantı (`--max-connections`), 16 KiB istek başlığı, TLS el sıkışması için 10 saniye, istek başlığı ve boşta bekleme için 15 saniye, okumayan istemci için 30 saniye. Kapanırken süren indirmelere 5 saniye tanınır.
+- **Noktayla başlayan adlar:** `.env` ve `.git/config` gibi yollar 404 alır. En üstteki `.well-known` bunun dışındadır. Hepsini sunmak için `--serve-hidden` kullanabilirsiniz.
+- **Özel anahtarlar:** `--cert` veya `--key` dosyası ya da `--acme-cache` dizini sunulan dizinin içindeyse program başlamaz. Sorgu dizgisi loga yazılmaz.
+- **Sınır değerler:** 100 eşzamanlı bağlantı (`--max-connections`, en çok 65535), 16 KiB istek başlığı, TLS el sıkışması için 10 saniye, istek başlığı ve boşta bekleme için 15 saniye, okumayan istemci için 30 saniye. Kapanırken süren indirmelere 5 saniye tanınır; takılı kalan disk işlemleri beklenmez.
 
 ## Testler
 
@@ -92,7 +93,7 @@ $ PEBBLE=~/go/bin/pebble cargo test -- --ignored
 
 **Bilinmesi gerekenler**
 
-- `.git` ve `.env` gibi noktayla başlayan dosyalar da sunulur. Sunulan dizinde gizli dosya bulundurmamanız gerekir.
+- Gizli dosya denetimi istenen yola bakar. Adı noktayla başlamayan bir sembolik bağlantı, kök dizin içindeki gizli bir dosyayı gösteriyorsa o dosya sunulur.
 - Mutlak yollu sembolik bağlantılar, hedefi kök dizinin içinde olsa bile reddedilir. Göreli bağlantı kullanabilirsiniz.
 - Metin dosyalarının UTF-8 olduğu varsayılır. Adı UTF-8 olmayan dosyalar sunulmaz.
 - Boyutu ve değişiklik zamanı aynı kalan bir içerik değişikliğini `ETag` fark etmez.

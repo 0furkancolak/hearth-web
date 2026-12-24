@@ -4,8 +4,16 @@ pub struct Config {
     pub root: PathBuf,
     pub listen: SocketAddr,
     pub tls: TlsMode,
-    pub max_connections: usize,
+    pub hidden_files: HiddenFiles,
+    pub max_connections: u16,
     pub timeouts: Timeouts,
+}
+
+/// What to do with paths that contain a name starting with a dot, such as `.env` or `.git`.
+#[derive(Clone, Copy, PartialEq)]
+pub enum HiddenFiles {
+    Refuse,
+    Serve,
 }
 
 pub enum TlsMode {

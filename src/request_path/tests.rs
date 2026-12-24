@@ -43,3 +43,21 @@ fn directory_url_stays_on_this_host() {
     assert_eq!(RequestPath::parse("/%5Cevil.test").unwrap().directory_url(), "/%5Cevil.test/");
     assert_eq!(RequestPath::parse("/a%20b/c").unwrap().directory_url(), "/a%20b/c/");
 }
+
+#[test]
+fn recognises_hidden_names_in_any_position() {
+    for raw in [
+        "/.env",
+        "/.git/config",
+        "/a/.git/config",
+        "/%2eenv",
+        "/%2Egit",
+        "/.well-known/.env",
+        "/a/.well-known",
+    ] {
+        assert!(RequestPath::parse(raw).unwrap().is_hidden(), "{raw}");
+    }
+    for raw in ["/", "/a.b/c.txt", "/.well-known/security.txt"] {
+        assert!(!RequestPath::parse(raw).unwrap().is_hidden(), "{raw}");
+    }
+}

@@ -1,7 +1,10 @@
-use std::{fs, os::unix::fs::symlink, path::Path};
+use std::{
+    fs, io::ErrorKind, os::unix::fs::symlink, path::Path, process::Command, sync::mpsc, thread,
+    time::Duration,
+};
 
 use super::{Found, Site, content_type};
-use crate::request_path::RequestPath;
+use crate::{config::HiddenFiles, request_path::RequestPath};
 
 fn is_served(site: &Site, url_path: &str) -> bool {
     matches!(site.find(&RequestPath::parse(url_path).unwrap()), Ok(Found::File(_)))
@@ -37,7 +40,7 @@ fn follows_only_symlinks_that_stay_inside() {
     symlink("..", root.join("up")).unwrap();
     symlink("loop", root.join("loop")).unwrap();
 
-    let site = Site::open(&root).unwrap();
+    let site = Site::open(&root, HiddenFiles::Refuse).unwrap();
     assert!(is_served(&site, "/inside"));
     for escaping in ["/relative", "/absolute", "/up/secret.txt", "/loop"] {
         assert!(!is_served(&site, escaping), "{escaping}");
@@ -52,7 +55,19 @@ fn refuses_secrets_inside_the_root() {
     fs::write(root.join("key.pem"), "").unwrap();
     fs::write(parent.path().join("key.pem"), "").unwrap();
 
-    let site = Site::open(&root).unwrap();
+    let site = Site::open(&root, HiddenFiles::Refuse).unwrap();
     assert!(site.ensure_outside(&root.join("key.pem")).is_err());
     assert!(site.ensure_outside(&root.join("../key.pem")).is_ok());
+}
+
+#[test]
+fn opening_a_fifo_fails_instead_of_waiting_for_a_writer() {
+    let root = tempfile::tempdir().unwrap();
+    assert!(Command::new("mkfifo").arg(root.path().join("fifo")).status().unwrap().success());
+    let site = Site::open(root.path(), HiddenFiles::Refuse).unwrap();
+    let (send, outcome) = mpsc::channel();
+    // Skips the first check, as if the file had been swapped right after it.
+    thread::spawn(move || send.send(site.open_without_blocking(Path::new("fifo")).map(drop)));
+    let error = outcome.recv_timeout(Duration::from_secs(5)).expect("open blocked").unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::NotFound);
 }

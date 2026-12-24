@@ -27,14 +27,14 @@ pub struct Server {
     site: Arc<Site>,
     tls: Option<TlsAcceptor>,
     acme: Option<acme::State>,
-    max_connections: usize,
+    max_connections: u16,
     timeouts: Arc<Timeouts>,
 }
 
 impl Server {
     /// Checks the whole configuration and starts listening, without accepting anyone yet.
     pub async fn bind(config: Config) -> anyhow::Result<Self> {
-        let site = Site::open(&config.root)?;
+        let site = Site::open(&config.root, config.hidden_files)?;
         let (tls, acme) = prepare_tls(&site, config.tls)?;
         let listener = TcpListener::bind(config.listen)
             .await
@@ -82,7 +82,7 @@ impl Server {
             timeouts: self.timeouts.clone(),
             shutdown: shutdown.clone(),
         };
-        let slots = Arc::new(Semaphore::new(self.max_connections));
+        let slots = Arc::new(Semaphore::new(self.max_connections.into()));
         // The semaphore is never closed, so acquiring only ends with the server.
         while let Ok(slot) = slots.clone().acquire_owned().await {
             let (tcp, peer) = self.accept().await;
@@ -112,6 +112,8 @@ fn prepare_tls(site: &Site, mode: TlsMode) -> anyhow::Result<(Option<ServerConfi
     match mode {
         TlsMode::Off => Ok((None, None)),
         TlsMode::Files { cert, key } => {
+            // A certificate file may also contain the private key.
+            site.ensure_outside(&cert)?;
             site.ensure_outside(&key)?;
             Ok((Some(tls::config_from_files(&cert, &key)?), None))
         }

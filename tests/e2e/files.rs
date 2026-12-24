@@ -1,10 +1,11 @@
 use std::{fs, os::unix::fs::symlink, path::Path, process::Command};
 
+use hearth_web::config::HiddenFiles;
 use tempfile::TempDir;
 
 use crate::{
     client::{get, send},
-    server::TestServer,
+    server::{TestServer, config},
 };
 
 const TEXT: &str = "0123456789";
@@ -168,4 +169,28 @@ fn stale_if_range_sends_the_whole_file() {
     };
     assert_eq!(status_with(&etag), 206);
     assert_eq!(status_with("\"old\""), 200);
+}
+
+#[test]
+fn hidden_files_need_an_explicit_option() {
+    let root = site();
+    for directory in [".git", ".well-known"] {
+        fs::create_dir(root.path().join(directory)).unwrap();
+        fs::write(root.path().join(directory).join("config"), directory).unwrap();
+    }
+    fs::write(root.path().join(".env"), "SECRET").unwrap();
+    let hidden = ["/.env", "/%2eenv", "/.git/config", "/%2Egit/config", "//.git/config"];
+
+    let server = TestServer::serving(root.path());
+    for target in hidden.into_iter().chain(["/.git", "/.git/"]) {
+        assert_eq!(get(server.address, target).status, 404, "{target}");
+    }
+    assert_eq!(get(server.address, "/.well-known/config").status, 200);
+
+    let mut config = config(root.path());
+    config.hidden_files = HiddenFiles::Serve;
+    let server = TestServer::start(config);
+    for target in hidden {
+        assert_eq!(get(server.address, target).status, 200, "{target}");
+    }
 }

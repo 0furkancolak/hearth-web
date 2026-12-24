@@ -1,11 +1,11 @@
-use std::{net::SocketAddr, num::NonZeroUsize, path::PathBuf};
+use std::{net::SocketAddr, path::PathBuf};
 
 use anyhow::{Context, ensure};
-use clap::Parser;
+use clap::{Parser, value_parser};
 use rustls_acme::acme::{LETS_ENCRYPT_PRODUCTION_DIRECTORY, LETS_ENCRYPT_STAGING_DIRECTORY};
 use tokio_rustls::rustls::pki_types::DnsName;
 
-use crate::config::{AcmeOptions, Config, Timeouts, TlsMode};
+use crate::config::{AcmeOptions, Config, HiddenFiles, Timeouts, TlsMode};
 
 /// Serve a directory over HTTP or HTTPS.
 #[derive(Parser)]
@@ -20,8 +20,12 @@ pub struct Args {
     listen: SocketAddr,
 
     /// Connections served at the same time; further clients wait
-    #[arg(long, default_value = "100")]
-    max_connections: NonZeroUsize,
+    #[arg(long, value_name = "COUNT", default_value = "100", value_parser = value_parser!(u16).range(1..))]
+    max_connections: u16,
+
+    /// Also serve files and directories whose name starts with a dot, such as .env and .git
+    #[arg(long)]
+    serve_hidden: bool,
 
     /// PEM certificate chain; enables HTTPS
     #[arg(long, value_name = "FILE", requires = "key", conflicts_with = "acme_domain")]
@@ -61,7 +65,8 @@ impl Args {
         Ok(Config {
             root: self.root.clone(),
             listen: self.listen,
-            max_connections: self.max_connections.get(),
+            max_connections: self.max_connections,
+            hidden_files: if self.serve_hidden { HiddenFiles::Serve } else { HiddenFiles::Refuse },
             timeouts: Timeouts::default(),
             tls: self.into_tls_mode()?,
         })
