@@ -1,0 +1,89 @@
+use std::{
+    fs::File,
+    io::{self, ErrorKind},
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, ensure};
+use cap_std::{ambient_authority, fs::Dir};
+
+use crate::{conditional::Validators, request_path::RequestPath};
+
+const INDEX_FILE: &str = "index.html";
+
+/// The served directory. `Dir` resolves every path, including symlinks, beneath
+/// its own handle, so a swapped symlink cannot escape between a check and an open.
+pub struct Site {
+    directory: Dir,
+    root: PathBuf,
+}
+
+pub struct OpenFile {
+    pub file: File,
+    pub length: u64,
+    pub validators: Validators,
+    pub content_type: String,
+}
+
+pub enum Found {
+    File(OpenFile),
+    /// A directory was requested without its trailing slash, which would break relative links.
+    DirectoryWithoutSlash,
+}
+
+impl Site {
+    pub fn open(root: &Path) -> anyhow::Result<Self> {
+        let describe = || format!("cannot serve {}", root.display());
+        let directory = Dir::open_ambient_dir(root, ambient_authority()).with_context(describe)?;
+        Ok(Self { directory, root: root.canonicalize().with_context(describe)? })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Refuses to start when a private key or key directory would be downloadable.
+    pub fn ensure_outside(&self, secret: &Path) -> anyhow::Result<()> {
+        let resolved = secret.canonicalize().with_context(|| format!("cannot open {}", secret.display()))?;
+        ensure!(
+            !resolved.starts_with(&self.root),
+            "{} is inside the served directory; move it elsewhere",
+            secret.display()
+        );
+        Ok(())
+    }
+
+    pub fn find(&self, request: &RequestPath) -> io::Result<Found> {
+        let path = request.relative();
+        let is_directory = self.directory.metadata(&path)?.is_dir();
+        match (is_directory, request.has_trailing_slash()) {
+            (true, true) => self.open_file(&path.join(INDEX_FILE)).map(Found::File),
+            (true, false) => Ok(Found::DirectoryWithoutSlash),
+            (false, true) => Err(ErrorKind::NotFound.into()),
+            (false, false) => self.open_file(&path).map(Found::File),
+        }
+    }
+
+    fn open_file(&self, path: &Path) -> io::Result<OpenFile> {
+        // Checked before opening because opening a FIFO blocks until a writer appears.
+        if !self.directory.metadata(path)?.is_file() {
+            return Err(ErrorKind::NotFound.into());
+        }
+        let file = self.directory.open(path)?.into_std();
+        let metadata = file.metadata()?;
+        Ok(OpenFile {
+            length: metadata.len(),
+            validators: Validators::new(metadata.modified()?, metadata.len()),
+            content_type: content_type(path),
+            file,
+        })
+    }
+}
+
+fn content_type(path: &Path) -> String {
+    let mime = mime_guess::from_path(path).first_or_octet_stream();
+    if mime.type_() == mime_guess::mime::TEXT { format!("{mime}; charset=utf-8") } else { mime.to_string() }
+}
+
+#[cfg(test)]
+mod tests;

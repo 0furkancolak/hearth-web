@@ -1,0 +1,110 @@
+use std::{net::SocketAddr, num::NonZeroUsize, path::PathBuf};
+
+use anyhow::{Context, ensure};
+use clap::Parser;
+use rustls_acme::acme::{LETS_ENCRYPT_PRODUCTION_DIRECTORY, LETS_ENCRYPT_STAGING_DIRECTORY};
+use tokio_rustls::rustls::pki_types::DnsName;
+
+use crate::config::{AcmeOptions, Config, Timeouts, TlsMode};
+
+/// Serve a directory over HTTP or HTTPS.
+#[derive(Parser)]
+#[command(version)]
+pub struct Args {
+    /// Directory to serve
+    #[arg(default_value = ".")]
+    root: PathBuf,
+
+    /// Address and port to listen on
+    #[arg(long, default_value = "127.0.0.1:8080")]
+    listen: SocketAddr,
+
+    /// Connections served at the same time; further clients wait
+    #[arg(long, default_value = "100")]
+    max_connections: NonZeroUsize,
+
+    /// PEM certificate chain; enables HTTPS
+    #[arg(long, value_name = "FILE", requires = "key", conflicts_with = "acme_domain")]
+    cert: Option<PathBuf>,
+
+    /// PEM private key for --cert
+    #[arg(long, value_name = "FILE", requires = "cert")]
+    key: Option<PathBuf>,
+
+    /// Obtain a certificate for this domain through ACME (repeatable). Accepts the CA's terms of service
+    #[arg(long, value_name = "DOMAIN", requires = "acme_cache")]
+    acme_domain: Vec<String>,
+
+    /// Directory that keeps the ACME account key and certificates; must be outside ROOT
+    #[arg(long, value_name = "DIR", requires = "acme_domain")]
+    acme_cache: Option<PathBuf>,
+
+    /// Contact address sent to the ACME server
+    #[arg(long, value_name = "EMAIL", requires = "acme_domain")]
+    acme_email: Option<String>,
+
+    /// Use Let's Encrypt production instead of staging
+    #[arg(long, requires = "acme_domain", conflicts_with = "acme_directory")]
+    acme_production: bool,
+
+    /// Use another ACME directory instead of Let's Encrypt staging
+    #[arg(long, value_name = "URL", requires = "acme_domain")]
+    acme_directory: Option<String>,
+
+    /// PEM roots to trust for the ACME directory, for a private CA
+    #[arg(long, value_name = "FILE", requires = "acme_domain")]
+    acme_ca: Option<PathBuf>,
+}
+
+impl Args {
+    pub fn into_config(self) -> anyhow::Result<Config> {
+        Ok(Config {
+            root: self.root.clone(),
+            listen: self.listen,
+            max_connections: self.max_connections.get(),
+            timeouts: Timeouts::default(),
+            tls: self.into_tls_mode()?,
+        })
+    }
+
+    fn into_tls_mode(self) -> anyhow::Result<TlsMode> {
+        if let (Some(cert), Some(key)) = (self.cert.clone(), self.key.clone()) {
+            return Ok(TlsMode::Files { cert, key });
+        }
+        if self.acme_domain.is_empty() {
+            return Ok(TlsMode::Off);
+        }
+        self.into_acme_options().map(TlsMode::Acme)
+    }
+
+    fn into_acme_options(self) -> anyhow::Result<AcmeOptions> {
+        for domain in &self.acme_domain {
+            validate_domain(domain)?;
+        }
+        let directory_url = match self.acme_directory {
+            Some(url) => url,
+            None if self.acme_production => LETS_ENCRYPT_PRODUCTION_DIRECTORY.to_owned(),
+            None => LETS_ENCRYPT_STAGING_DIRECTORY.to_owned(),
+        };
+        ensure!(directory_url.starts_with("https://"), "--acme-directory must be an https:// URL");
+        Ok(AcmeOptions {
+            domains: self.acme_domain,
+            email: self.acme_email,
+            cache: self.acme_cache.context("--acme-cache is required with --acme-domain")?,
+            directory_url,
+            directory_ca: self.acme_ca,
+        })
+    }
+}
+
+fn validate_domain(domain: &str) -> anyhow::Result<()> {
+    ensure!(
+        !domain.starts_with('*'),
+        "wildcard domain {domain:?} needs a DNS challenge, which is not supported"
+    );
+    DnsName::try_from(domain).with_context(|| format!("invalid domain {domain:?}"))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

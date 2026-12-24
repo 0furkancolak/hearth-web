@@ -1,0 +1,29 @@
+[package]
+name = "web-server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Small static file server with TLS and opt-in ACME certificates"
+
+[dependencies]
+anyhow = "1"
+bytes = "1"
+cap-std = "4"
+clap = { version = "4", features = ["derive"] }
+futures-util = { version = "0.3", default-features = false }
+http-body-util = "0.1"
+httpdate = "1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+mime_guess = "2"
+percent-encoding = "2"
+rustls-acme = { version = "0.16", default-features = false, features = ["aws-lc-rs", "tls12", "webpki-roots"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-io-timeout = "1"
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "tls12"] }
+tokio-util = { version = "0.7", features = ["io"] }
+
+[dev-dependencies]
+libc = "0.2"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+tempfile = "3"
