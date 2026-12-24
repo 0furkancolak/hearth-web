@@ -1,4 +1,4 @@
-# web-server
+# hearth-web
 
 Statik dosya sunar, TLS sertifikası alır (küçük Caddy).
 
