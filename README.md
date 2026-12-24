@@ -4,7 +4,10 @@ Bir dizini HTTP veya HTTPS üzerinden sunan küçük bir komut satırı program�
 
 - Doğru içerik türü, `index.html`, `ETag`, `Last-Modified` ve tek parça byte range
 - `..` ile ya da sembolik bağlantıyla dizin dışına çıkmayı engelleme
-- Sertifika dosyasıyla TLS 1.2 ve 1.3
+- Metin dosyaları için gzip ve Brotli sıkıştırma
+- İsteğe bağlı dizin listeleme, tek sayfa uygulaması desteği ve özel `404.html`
+- Sertifika dosyasıyla TLS 1.2 ve 1.3; yenilenen dosyayı yeniden başlatmadan yükleme
+- HTTP'den HTTPS'e yönlendirme
 - İsteğe bağlı ACME; varsayılan adres Let's Encrypt'in deneme (staging) ortamıdır
 
 ## Çalıştırma
@@ -32,6 +35,28 @@ $ hearth-web site --cert cert.pem --key key.pem
 $ curl --cacert cert.pem -r 2-4 https://localhost:8080/a.txt
 ```
 
+Sertifika dosyalarını yenilediğinizde program yeni sertifikayı birkaç saniye içinde kendisi yükler. Dosyalar bozuksa veya birbirine uymuyorsa hatayı yazar ve eski sertifikayla sürer.
+
+### Dizin listeleme, tek sayfa uygulaması ve önbellek
+
+```console
+$ hearth-web indirilenler --list
+$ hearth-web uygulama --fallback index.html --cache-control "public, max-age=3600"
+```
+
+- `--list`, `index.html` bulunmayan dizinlerin içeriğini gösterir.
+- `--fallback`, bulunamayan her yol için verdiğiniz dosyayı 200 ile gönderir. Eksik bir resim veya betik için de bu sayfa gelir.
+- Kök dizinde `404.html` varsa bulunamayan sayfalarda o gösterilir.
+- `--cache-control` yalnızca bulunan dosyalara uygulanır. Hata, yönlendirme, liste ve `--fallback` yanıtları hep `no-cache` taşır.
+
+### HTTP'den HTTPS'e yönlendirme
+
+```console
+$ hearth-web site --listen 0.0.0.0:443 --cert cert.pem --key key.pem --redirect-http 0.0.0.0:80
+```
+
+Yalnızca sertifikada bulunan (ACME'de `--acme-domain` ile verilen) adlar yönlendirilir, diğerleri 421 alır. Adres, `--listen` ile verilen porta göre kurulur.
+
 ### ACME ile HTTPS
 
 ```console
@@ -49,20 +74,24 @@ $ hearth-web site --listen 0.0.0.0:443 \
 | Modül | Görevi |
 | --- | --- |
 | `cli`, `config` | Seçenekleri okur ve doğrular |
-| `server`, `connection` | Bağlantı kabulü, sayı sınırı, TLS el sıkışması, zaman aşımları, düzgün kapanma |
+| `server` | Parçaları kurar, dinleyicileri ve sertifika işlerini birlikte yürütür |
+| `endpoint`, `connection` | Bağlantı kabulü, sayı sınırı, TLS el sıkışması, zaman aşımları, düzgün kapanma |
 | `request_path` | URL yolunu çözer; `..`, kodlanmış `/` ve NUL içeren yolları reddeder |
-| `site` | Dosyayı kök dizinin içinden açar |
+| `site`, `listing` | Dosyayı kök dizinin içinden açar; dizin listesini HTML olarak yazar |
 | `conditional`, `range` | `If-None-Match`, `If-Modified-Since`, `If-Range` ve `Range` kuralları |
-| `respond` | Yanıtı kurar, dosyayı parça parça gönderir |
-| `tls`, `acme` | Sertifika dosyaları; sertifika alma, saklama ve yenileme (`rustls-acme`) |
+| `respond`, `send_file`, `body` | Yanıtı kurar, dosyayı parça parça gönderir |
+| `compression` | `Accept-Encoding` başlığına göre sıkıştırmayı seçer |
+| `redirect` | HTTP ziyaretçilerini HTTPS adresine gönderir |
+| `tls`, `certificate`, `acme` | Sertifika dosyaları ve yeniden yükleme; sertifika alma, saklama ve yenileme (`rustls-acme`) |
 
 - **Dizin sınırı:** Dosyalar `cap-std` ile kök dizinin tanıtıcısı üzerinden açılır. Denetim açma işleminin parçasıdır; araya girip bağlantıyı değiştirmek işe yaramaz. Dışarı çıkan bağlantılar 403 alır.
 - **ETag:** Değişiklik zamanı (nanosaniye) ve boyuttan üretilir, dosya içeriği okunmaz.
-- **Önbellek:** Bütün yanıtlar `Cache-Control: no-cache` taşır. Tarayıcı dosyayı saklar ama her kullanımda sunucuya sorar; değişmemişse yalnızca kısa bir 304 alır. Yönlendirmeler de bu kurala uyar, böylece bir dizin sonradan dosyaya dönüşürse tarayıcı eski adrese takılmaz.
+- **Sıkıştırma:** 1 KiB ve üstü metin dosyaları gönderilirken sıkıştırılır, sonuç saklanmaz. Her biçimin ayrı bir `ETag` değeri vardır. `Range` içeren istekler dosyanın sıkıştırılmamış halini alır.
+- **Önbellek:** Siz değiştirmedikçe bütün yanıtlar `Cache-Control: no-cache` taşır. Tarayıcı dosyayı saklar ama her kullanımda sunucuya sorar; değişmemişse yalnızca kısa bir 304 alır. Yönlendirmeler de bu kurala uyar, böylece bir dizin sonradan dosyaya dönüşürse tarayıcı eski adrese takılmaz.
 - **ACME:** TLS-ALPN-01 doğrulaması aynı port üzerinden yapılır, 80 numaralı port gerekmez. Hesap anahtarı ve sertifika `--acme-cache` dizininde yalnızca sizin okuyabileceğiniz dosyalarda durur. Alma başarısız olursa artan aralıklarla yeniden denenir, sunucu çalışmayı sürdürür.
 - **Noktayla başlayan adlar:** `.env` ve `.git/config` gibi yollar 404 alır. En üstteki `.well-known` bunun dışındadır. Hepsini sunmak için `--serve-hidden` kullanabilirsiniz.
 - **Özel anahtarlar:** `--cert` veya `--key` dosyası ya da `--acme-cache` dizini sunulan dizinin içindeyse program başlamaz. Sorgu dizgisi loga yazılmaz.
-- **Sınır değerler:** 100 eşzamanlı bağlantı (`--max-connections`, en çok 65535; dolunca dakikada en çok bir uyarı yazılır ve yeni istemciler bekler), 16 KiB istek başlığı, TLS el sıkışması için 10 saniye, istek başlığı ve boşta bekleme için 15 saniye, okumayan istemci için 30 saniye. Kapanırken süren indirmelere 5 saniye tanınır; takılı kalan disk işlemleri beklenmez.
+- **Sınır değerler:** Her dinleyici için 100 eşzamanlı bağlantı (`--max-connections`, en çok 65535; dolunca dakikada en çok bir uyarı yazılır ve yeni istemciler bekler), 16 KiB istek başlığı, TLS el sıkışması için 10 saniye, istek başlığı ve boşta bekleme için 15 saniye, okumayan istemci için 30 saniye. Kapanırken süren indirmelere 5 saniye tanınır; takılı kalan disk işlemleri beklenmez. Dizin listesi en çok 10.000 ad gösterir.
 
 ## Testler
 
@@ -70,7 +99,7 @@ $ hearth-web site --listen 0.0.0.0:443 \
 $ cargo test
 ```
 
-Testler yalnızca yerel makineyi ve sistemin seçtiği portları kullanır. Gerçek sertifika alma akışı, Let's Encrypt'in yerel test sunucusu [Pebble](https://github.com/letsencrypt/pebble) ile denenir. Pebble kurulu olmayabileceği için bu test varsayılan olarak ve CI'da atlanır:
+Testler yalnızca yerel makineyi ve sistemin seçtiği portları kullanır. Gerçek sertifika alma ve yenileme akışı, Let's Encrypt'in yerel test sunucusu [Pebble](https://github.com/letsencrypt/pebble) ile denenir. Pebble kurulu olmayabileceği için bu iki test varsayılan olarak ve CI'da atlanır:
 
 ```console
 $ go install github.com/letsencrypt/pebble/v2/cmd/pebble@latest
@@ -82,15 +111,16 @@ $ PEBBLE=~/go/bin/pebble cargo test -- --ignored
 **Denenmeyenler**
 
 - **macOS'ta denenmedi.** Rust kodu `aarch64-apple-darwin` için tip denetiminden geçti, ancak C bağımlılığı (`aws-lc-sys`) o hedefe derlenmedi ve program Mac'te çalıştırılmadı.
-- ACME akışı (alma, saklama, yeniden başlatınca kullanma) Linux'ta Pebble ile denendi. Let's Encrypt'in deneme ve üretim ortamlarıyla **denenmedi**. Süresi yaklaşan sertifikanın yenilenmesi de denenmedi.
+- ACME akışı (alma, saklama, yeniden başlatınca kullanma ve 20 saniye ömürlü sertifikayı çalışırken yenileme) Linux'ta Pebble ile denendi. Let's Encrypt'in deneme ve üretim ortamlarıyla **denenmedi**.
 
 **Bulunmayanlar**
 
-- HTTP/2, HTTP/3, sıkıştırma, dizin listeleme, HTTP'den HTTPS'e yönlendirme, sanal sunucu, ters vekil ve yapılandırma dosyası yok.
+- HTTP/2 yok. Kullanılan kütüphane destekliyor, ancak buradaki sınırlar HTTP/1.1'e göre kurulu: tek bağlantıda çok sayıda dosya açılabileceği için dosya sayısı sınırı, boşta bekleyen bağlantı ve okumayan akış için ayrı zaman aşımları gerekirdi. Bu korumalar olmadan açmak yerine dışarıda bırakıldı.
+- HTTP/3, zstd, sanal sunucu, ters vekil ve yapılandırma dosyası yok.
 - Birden çok parçalı `Range` isteğine dosyanın tamamı gönderilir. `If-Match` ve `If-Unmodified-Since` dikkate alınmaz.
 - Dizin sayfası olarak yalnızca `index.html` aranır.
 - ACME için yalnızca TLS-ALPN-01 vardır; joker (`*.`) alan adı alınamaz.
-- `--cert` dosyası yenilenirse programı yeniden başlatmanız gerekir.
+- Yönlendirme, dışarıya farklı bir port açan yönlendiricileri bilemez; adresteki port `--listen` portudur.
 
 **Bilinmesi gerekenler**
 

@@ -8,6 +8,14 @@ Statik dosya sunar, TLS sertifikası alır (küçük Caddy).
 - Block path traversal and symlinks that leave the root.
 - TLS from certificate files, plus automatic certificates through ACME with an existing crate. ACME is opt-in and defaults to the staging directory.
 - Do not contact Let's Encrypt or any real ACME service. Test TLS with a self-signed certificate; test ACME only against a local server such as Pebble if one can be run, otherwise write in the README that issuance was not tested end to end.
+- Compress text with gzip and Brotli, following `Accept-Encoding` weights, with `Vary`, a separate ETag per encoding, and correct ranges and HEAD.
+- `--list` shows directories without an index file, with escaped names and without hidden files.
+- `--redirect-http ADDRESS` sends plain HTTP visitors to HTTPS without being an open redirect.
+- Load renewed certificate files without a restart; keep the old certificate while the files are broken.
+- `--fallback FILE` for single-page applications, a custom `404.html`, and `--cache-control VALUE`.
+- HTTP/2 only if it stays simple; otherwise explain the limit in the README.
+- Test certificate renewal against Pebble with a short-lived certificate.
+- New features keep to the root directory and hidden file rules above.
 
 ## Done
 
