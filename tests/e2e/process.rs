@@ -1,0 +1,122 @@
+use std::{
+    fs,
+    io::{BufRead, BufReader, Read},
+    net::SocketAddr,
+    path::Path,
+    process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+use crate::client::{PATIENCE, get};
+
+/// The real binary, killed when dropped so that a failing test leaves no process behind.
+pub struct ServerProcess {
+    child: Child,
+    pub stdout: Option<BufReader<ChildStdout>>,
+    pub address: SocketAddr,
+}
+
+fn command(root: &Path, arguments: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_web-server"));
+    command.arg(root).args(arguments);
+    command
+}
+
+impl ServerProcess {
+    pub fn start(root: &Path, listen: &str, arguments: &[&str]) -> Self {
+        let mut child = command(root, arguments)
+            .args(["--listen", listen])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut announcement = String::new();
+        stdout.read_line(&mut announcement).unwrap();
+        let address = announcement.trim().rsplit("//").next().unwrap().parse().unwrap();
+        Self { child, stdout: Some(stdout), address }
+    }
+
+    pub fn signal(&self, signal: libc::c_int) {
+        let pid = libc::pid_t::try_from(self.child.id()).unwrap();
+        // SAFETY: `kill` takes no pointers and the child is not reaped yet, so the pid is still ours.
+        assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
+    }
+
+    pub fn wait(&mut self) -> ExitStatus {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                return status;
+            }
+            assert!(Instant::now() < deadline, "server did not exit");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Everything written to standard error; call it after [`Self::wait`].
+    pub fn stderr(&mut self) -> String {
+        let mut text = String::new();
+        self.child.stderr.take().unwrap().read_to_string(&mut text).unwrap();
+        text
+    }
+}
+
+impl Drop for ServerProcess {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn run_to_end(root: &Path, arguments: &[&str]) -> Output {
+    command(root, arguments).output().unwrap()
+}
+
+#[test]
+fn stops_cleanly_on_signals() {
+    let root = tempfile::tempdir().unwrap();
+    for signal in [libc::SIGINT, libc::SIGTERM] {
+        let mut server = ServerProcess::start(root.path(), "127.0.0.1:0", &[]);
+        server.signal(signal);
+        assert!(server.wait().success());
+    }
+}
+
+#[test]
+fn logs_requests_without_their_query() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("a.txt"), "a").unwrap();
+    let mut server = ServerProcess::start(root.path(), "127.0.0.1:0", &[]);
+    get(server.address, "/a.txt?token=hunter2");
+    server.signal(libc::SIGTERM);
+    server.wait();
+    let mut log = String::new();
+    server.stdout.take().unwrap().read_to_string(&mut log).unwrap();
+    assert!(log.contains("127.0.0.1 GET /a.txt 200"), "{log}");
+    assert!(!log.contains("hunter2"));
+}
+
+#[test]
+fn keeps_serving_when_the_log_reader_is_gone() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("a.txt"), "a").unwrap();
+    let mut server = ServerProcess::start(root.path(), "127.0.0.1:0", &[]);
+    drop(server.stdout.take());
+    for _ in 0..2 {
+        assert_eq!(get(server.address, "/a.txt").status, 200);
+    }
+}
+
+#[test]
+fn reports_startup_errors() {
+    let root = tempfile::tempdir().unwrap();
+    let taken = ServerProcess::start(root.path(), "127.0.0.1:0", &[]);
+    let missing = run_to_end(&root.path().join("missing"), &[]);
+    let occupied = run_to_end(root.path(), &["--listen", &taken.address.to_string()]);
+    for (output, message) in [(missing, "cannot serve"), (occupied, "cannot listen")] {
+        assert_eq!(output.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&output.stderr).contains(message));
+    }
+}
