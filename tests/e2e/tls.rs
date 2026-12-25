@@ -52,6 +52,10 @@ impl Fixture {
         self.directory.path().join(name)
     }
 
+    pub fn secure_config(&self) -> hearth_web::config::Config {
+        self.config("cert.pem", "key.pem")
+    }
+
     fn config(&self, cert: &str, key: &str) -> hearth_web::config::Config {
         let mut config = config(&self.path("site"));
         config.tls = TlsMode::Files(vec![CertificateFiles { cert: self.path(cert), key: self.path(key) }]);
@@ -66,21 +70,25 @@ pub fn get_over_tls(address: SocketAddr, host: &str, target: &str, trusted_pem: 
 pub type ClientStream = StreamOwned<ClientConnection, TcpStream>;
 
 pub fn open_tls(address: SocketAddr, host: &str, trusted_pem: &str) -> ClientStream {
+    let config = client_config(trusted_pem);
+    let session = ClientConnection::new(Arc::new(config), host.to_owned().try_into().unwrap()).unwrap();
+    StreamOwned::new(session, connect(address))
+}
+
+pub fn client_config(trusted_pem: &str) -> ClientConfig {
     let mut roots = RootCertStore::empty();
     roots.add(CertificateDer::from_pem_slice(trusted_pem.as_bytes()).unwrap()).unwrap();
-    let config = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+    ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_root_certificates(roots)
-        .with_no_client_auth();
-    let session = ClientConnection::new(Arc::new(config), host.to_owned().try_into().unwrap()).unwrap();
-    StreamOwned::new(session, connect(address))
+        .with_no_client_auth()
 }
 
 #[test]
 fn serves_https_from_certificate_files() {
     let fixture = Fixture::new();
-    let server = TestServer::start(fixture.config("cert.pem", "key.pem"));
+    let server = TestServer::start(fixture.secure_config());
     let response = get_over_tls(server.address, "localhost", "/", &fixture.certificate);
     assert_eq!((response.status, response.body.as_slice()), (200, b"secure".as_slice()));
 }
@@ -88,7 +96,7 @@ fn serves_https_from_certificate_files() {
 #[test]
 fn failed_and_silent_handshakes_do_not_block_others() {
     let fixture = Fixture::new();
-    let mut config = fixture.config("cert.pem", "key.pem");
+    let mut config = fixture.secure_config();
     config.timeouts.tls_handshake = Duration::from_millis(300);
     config.max_connections = 1;
     let server = TestServer::start(config);

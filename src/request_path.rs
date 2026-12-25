@@ -4,6 +4,21 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_perc
 
 const ESCAPED_IN_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
 
+const ESCAPED_FOR_SERVICES: &AsciiSet = &ESCAPED_IN_SEGMENT
+    .remove(b'!')
+    .remove(b'$')
+    .remove(b'&')
+    .remove(b'\'')
+    .remove(b'(')
+    .remove(b')')
+    .remove(b'*')
+    .remove(b'+')
+    .remove(b',')
+    .remove(b';')
+    .remove(b'=')
+    .remove(b':')
+    .remove(b'@');
+
 #[derive(Debug, PartialEq)]
 pub struct InvalidPath;
 
@@ -91,6 +106,12 @@ impl RequestPath {
 /// Encodes a file name for a URL, including `:` and `/`, so it cannot be read as a scheme or a path.
 pub fn escape_segment(name: &str) -> String {
     utf8_percent_encode(name, ESCAPED_IN_SEGMENT).to_string()
+}
+
+/// Like [`escape_segment`] but leaves everything a path may contain, since some services
+/// treat `@` and `%40` differently.
+pub fn escape_segment_leniently(name: &str) -> String {
+    utf8_percent_encode(name, ESCAPED_FOR_SERVICES).to_string()
 }
 
 fn decode_segment(raw: &str) -> Result<String, InvalidPath> {

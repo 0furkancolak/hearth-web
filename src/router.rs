@@ -3,12 +3,18 @@ use std::{collections::HashSet, path::Path, sync::Arc};
 use anyhow::ensure;
 use hyper::{
     Request, Response, StatusCode,
+    body::Incoming,
     header::{CACHE_CONTROL, HOST, HeaderValue, X_CONTENT_TYPE_OPTIONS},
     http::uri::Authority,
 };
 
 use crate::{
-    body::Body, config::SiteConfig, redirect::HttpsRedirect, respond::plain, site::Site,
+    body::Body,
+    config::{SiteConfig, Timeouts},
+    proxy::{Proxied, Visitor},
+    redirect::HttpsRedirect,
+    respond::plain,
+    site::Site,
     virtual_host::VirtualHost,
 };
 
@@ -21,11 +27,19 @@ pub enum Service {
 
 impl Service {
     /// Answers one request. Failures become status codes, so this never returns an error.
-    pub async fn respond<B>(&self, request: &Request<B>, is_secure: bool) -> Response<Body> {
+    pub async fn respond(
+        &self,
+        request: Request<Incoming>,
+        visitor: Visitor,
+        timeouts: &Timeouts,
+    ) -> Response<Body> {
         let mut response = match self {
-            Self::Sites(router) => router.respond(request, is_secure).await,
-            Self::HttpsRedirect(redirect) => redirect.respond(request),
+            Self::Sites(router) => router.respond(request, visitor, timeouts).await,
+            Self::HttpsRedirect(redirect) => redirect.respond(&request),
         };
+        if response.extensions().get::<Proxied>().is_some() {
+            return response;
+        }
         let headers = response.headers_mut();
         // Without this, browsers guess a lifetime from Last-Modified and keep showing old files. It also
         // covers redirects, which would otherwise be remembered after a directory becomes a file.
@@ -55,10 +69,15 @@ impl Router {
         self.sites().try_for_each(|site| site.ensure_outside(secret))
     }
 
-    async fn respond<B>(&self, request: &Request<B>, is_secure: bool) -> Response<Body> {
-        let authority = requested_authority(request);
+    async fn respond(
+        &self,
+        request: Request<Incoming>,
+        visitor: Visitor,
+        timeouts: &Timeouts,
+    ) -> Response<Body> {
+        let authority = requested_authority(&request);
         match self.find(authority.as_ref().map(Authority::host)) {
-            Some(host) => host.respond(request, is_secure).await,
+            Some(host) => host.respond(request, visitor, timeouts).await,
             None => plain(StatusCode::MISDIRECTED_REQUEST),
         }
     }

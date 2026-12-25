@@ -1,6 +1,7 @@
 //! Small static file server with TLS and opt-in ACME certificates.
 
 pub mod acme;
+mod activity;
 mod body;
 mod certificate;
 pub mod cli;
@@ -11,6 +12,7 @@ mod connection;
 mod endpoint;
 mod listing;
 pub mod log;
+pub mod proxy;
 mod range;
 mod redirect;
 mod request_path;

@@ -2,13 +2,15 @@ use std::{io, sync::Arc};
 
 use hyper::{
     Method, Request, Response, StatusCode,
+    body::Incoming,
     header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue},
 };
 
 use crate::{
     body::{self, Body},
-    config::SiteConfig,
+    config::{SiteConfig, Timeouts},
     listing::Listing,
+    proxy::{ProxyRule, Visitor},
     request_path::RequestPath,
     respond::{failure, method_not_allowed, plain, redirect},
     rules::{HeaderRule, RedirectRule, RewriteRule},
@@ -23,6 +25,7 @@ pub struct VirtualHost {
     redirects: Vec<RedirectRule>,
     rewrites: Vec<RewriteRule>,
     headers: Vec<HeaderRule>,
+    proxies: Vec<ProxyRule>,
 }
 
 impl VirtualHost {
@@ -33,25 +36,40 @@ impl VirtualHost {
             redirects: config.redirects,
             rewrites: config.rewrites,
             headers: config.headers,
+            proxies: config.proxies,
         })
     }
 
-    pub async fn respond<B>(&self, request: &Request<B>, is_secure: bool) -> Response<Body> {
+    pub async fn respond(
+        &self,
+        request: Request<Incoming>,
+        visitor: Visitor,
+        timeouts: &Timeouts,
+    ) -> Response<Body> {
         let Ok(path) = RequestPath::parse(request.uri().path()) else {
             return plain(StatusCode::BAD_REQUEST);
         };
-        let mut response = self.answer(&path, request).await;
+        let mut response = self.answer(&path, request, visitor, timeouts).await;
         for rule in &self.headers {
-            rule.apply(&path, is_secure, response.headers_mut());
+            rule.apply(&path, visitor.is_secure, response.headers_mut());
         }
         response
     }
 
-    async fn answer<B>(&self, path: &RequestPath, request: &Request<B>) -> Response<Body> {
+    async fn answer(
+        &self,
+        path: &RequestPath,
+        request: Request<Incoming>,
+        visitor: Visitor,
+        timeouts: &Timeouts,
+    ) -> Response<Body> {
         let query = request.uri().query();
         let redirected = self.redirects.iter().find_map(|rule| Some((rule, rule.location(path, query)?)));
         if let Some((rule, location)) = redirected {
             return redirect(rule.status(), &location);
+        }
+        if let Some(proxy) = self.proxies.iter().find(|proxy| proxy.matches(path)) {
+            return proxy.forward(request, path, visitor, timeouts).await;
         }
         if !matches!(*request.method(), Method::GET | Method::HEAD) {
             return method_not_allowed();
@@ -59,7 +77,7 @@ impl VirtualHost {
         // Only the first matching rule applies, so rewrites cannot loop.
         let rewritten = self.rewrites.iter().find_map(|rule| rule.apply(path));
         let path = rewritten.unwrap_or_else(|| path.clone());
-        self.serve_files(path, request).await.unwrap_or_else(|error| failure(&error))
+        self.serve_files(path, &request).await.unwrap_or_else(|error| failure(&error))
     }
 
     async fn serve_files<B>(&self, path: RequestPath, request: &Request<B>) -> io::Result<Response<Body>> {

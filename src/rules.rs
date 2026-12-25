@@ -34,12 +34,17 @@ impl Pattern {
         Self { segments: Vec::new(), covers_below: true }
     }
 
+    /// The same pattern, always including everything below it.
+    pub fn with_everything_below(self) -> Self {
+        Self { covers_below: true, ..self }
+    }
+
     pub fn matches(&self, path: &RequestPath) -> bool {
         self.rest_of(path).is_some()
     }
 
     /// The part of the path that `*` stands for, or `None` if the pattern does not match.
-    fn rest_of<'a>(&self, path: &'a RequestPath) -> Option<&'a [String]> {
+    pub fn rest_of<'a>(&self, path: &'a RequestPath) -> Option<&'a [String]> {
         let rest = path.segments().strip_prefix(self.segments.as_slice())?;
         (self.covers_below || rest.is_empty()).then_some(rest)
     }

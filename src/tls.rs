@@ -8,7 +8,8 @@ use tokio_rustls::rustls::{
     server::ResolvesServerCert,
 };
 
-pub const HTTP_ALPN: &[u8] = b"http/1.1";
+pub const HTTP2_ALPN: &[u8] = b"h2";
+const HTTP1_ALPN: &[u8] = b"http/1.1";
 
 /// Passed explicitly everywhere, so no process-wide default has to be installed.
 pub fn crypto_provider() -> Arc<CryptoProvider> {
@@ -20,7 +21,7 @@ pub fn server_config(certificates: Arc<dyn ResolvesServerCert>) -> anyhow::Resul
         .with_safe_default_protocol_versions()?
         .with_no_client_auth()
         .with_cert_resolver(certificates);
-    config.alpn_protocols = vec![HTTP_ALPN.to_vec()];
+    config.alpn_protocols = vec![HTTP2_ALPN.to_vec(), HTTP1_ALPN.to_vec()];
     Ok(config)
 }
 

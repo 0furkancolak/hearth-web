@@ -2,7 +2,10 @@ use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
 use hyper::header::HeaderValue;
 
-use crate::rules::{HeaderRule, RedirectRule, RewriteRule};
+use crate::{
+    proxy::ProxyRule,
+    rules::{HeaderRule, RedirectRule, RewriteRule},
+};
 
 pub struct Config {
     pub listen: SocketAddr,
@@ -24,6 +27,7 @@ pub struct SiteConfig {
     pub redirects: Vec<RedirectRule>,
     pub rewrites: Vec<RewriteRule>,
     pub headers: Vec<HeaderRule>,
+    pub proxies: Vec<ProxyRule>,
 }
 
 impl SiteConfig {
@@ -36,6 +40,7 @@ impl SiteConfig {
             redirects: Vec::new(),
             rewrites: Vec::new(),
             headers: Vec::new(),
+            proxies: Vec::new(),
         }
     }
 }
@@ -99,8 +104,11 @@ pub struct Timeouts {
     pub tls_handshake: Duration,
     /// Covers slow request heads and idle keep-alive connections.
     pub request_head: Duration,
-    /// How long a client may refuse to read before its connection is dropped.
+    /// How long a client may stop reading a response or sending a request body.
     pub write_stall: Duration,
+    pub upstream_connect: Duration,
+    /// How long a proxied service may take to start its response, once it has the whole request.
+    pub upstream_response: Duration,
     /// How long active responses may continue after a shutdown request.
     pub shutdown_grace: Duration,
 }
@@ -111,6 +119,8 @@ impl Default for Timeouts {
             tls_handshake: Duration::from_secs(10),
             request_head: Duration::from_secs(15),
             write_stall: Duration::from_secs(30),
+            upstream_connect: Duration::from_secs(5),
+            upstream_response: Duration::from_secs(60),
             shutdown_grace: Duration::from_secs(5),
         }
     }

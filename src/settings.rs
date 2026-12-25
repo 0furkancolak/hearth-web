@@ -19,6 +19,7 @@ use crate::{
         AcmeOptions, CertificateFiles, Config, Directories, HiddenFiles, SiteConfig, SiteOptions, Timeouts,
         TlsMode,
     },
+    proxy::ProxyRule,
     rules::{HeaderRule, RedirectRule, RewriteRule},
 };
 
@@ -78,6 +79,8 @@ pub struct SiteSettings {
     pub rewrites: Vec<RewriteRule>,
     #[serde(default, rename = "header")]
     pub headers: Vec<HeaderRule>,
+    #[serde(default, rename = "proxy")]
+    pub proxies: Vec<ProxyRule>,
 }
 
 pub fn default_listen() -> SocketAddr {
@@ -149,6 +152,7 @@ impl SiteSettings {
             redirects: Vec::new(),
             rewrites: Vec::new(),
             headers: Vec::new(),
+            proxies: Vec::new(),
         }
     }
 
@@ -168,6 +172,7 @@ impl SiteSettings {
             redirects: self.redirects,
             rewrites: self.rewrites,
             headers: self.headers,
+            proxies: self.proxies,
         })
     }
 }

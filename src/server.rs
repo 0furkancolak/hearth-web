@@ -2,7 +2,7 @@ use std::{io, net::SocketAddr, sync::Arc};
 
 use anyhow::Context;
 use futures_util::future::{BoxFuture, FutureExt, OptionFuture};
-use tokio::task::JoinSet;
+use tokio::{sync::Semaphore, task::JoinSet};
 use tokio_rustls::{TlsAcceptor, rustls::ServerConfig};
 use tokio_util::sync::CancellationToken;
 
@@ -41,7 +41,12 @@ impl Server {
         let timeouts = Arc::new(config.timeouts);
         let endpoint = |listener, tls, service| Endpoint {
             listener,
-            handler: ConnectionHandler { service, tls, timeouts: Arc::clone(&timeouts) },
+            handler: ConnectionHandler {
+                service,
+                tls,
+                timeouts: Arc::clone(&timeouts),
+                responses: Arc::new(Semaphore::new(config.max_connections.into())),
+            },
             max_connections: config.max_connections,
         };
 
