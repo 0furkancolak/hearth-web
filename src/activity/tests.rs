@@ -25,7 +25,7 @@ async fn a_connection_without_requests_becomes_idle() {
 #[tokio::test]
 async fn unread_data_is_a_stall_but_a_quiet_source_is_not() {
     let activity = Activity::new();
-    let mut body = TrackedBody::new(body::stream(tokio::io::repeat(0)), activity.begin(), None);
+    let mut body = TrackedBody::new(body::stream(tokio::io::repeat(0)), activity.begin(), None, None);
     sleep(LONGER).await;
     assert_eq!(activity.verdict(NEVER, LIMIT), Verdict::Stalled, "never asked for data");
     body.frame().await.unwrap().unwrap();
@@ -34,7 +34,7 @@ async fn unread_data_is_a_stall_but_a_quiet_source_is_not() {
     drop(body);
 
     let (reader, _quiet_writer) = tokio::io::duplex(1);
-    let mut body = TrackedBody::new(body::stream(reader), activity.begin(), None);
+    let mut body = TrackedBody::new(body::stream(reader), activity.begin(), None, None);
     let mut frame = Box::pin(body.frame());
     futures_util::future::poll_immediate(Pin::new(&mut frame)).await;
     sleep(LONGER).await;

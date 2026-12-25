@@ -6,6 +6,7 @@ use std::{
 };
 
 use hearth_web::{
+    access_log::AccessLogOptions,
     config::{Config, SiteConfig, Timeouts, TlsMode},
     server::Server,
 };
@@ -25,6 +26,7 @@ pub fn config(root: &Path) -> Config {
         tls: TlsMode::Off,
         redirect_http: None,
         max_connections: 100,
+        access_log: AccessLogOptions::default(),
         timeouts: Timeouts::default(),
     }
 }

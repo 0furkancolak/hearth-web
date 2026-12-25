@@ -26,10 +26,10 @@ use tokio_rustls::{TlsAcceptor, server::TlsStream};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    access_log::{AccessLog, Entry, PendingEntry},
     activity::{Activity, TrackedBody, Verdict},
     body::Body,
     config::Timeouts,
-    log,
     proxy::{Tunnel, Visitor},
     router::Service,
     tls::HTTP2_ALPN,
@@ -53,6 +53,7 @@ pub struct ConnectionHandler {
     /// One permit per response in progress, as many as connections. HTTP/2 streams could
     /// otherwise open far more files than the process may have.
     pub responses: Arc<Semaphore>,
+    pub access_log: Arc<AccessLog>,
 }
 
 impl ConnectionHandler {
@@ -171,11 +172,10 @@ impl ConnectionHandler {
         let active = activity.begin();
         // The semaphore is never closed, so there is always a permit in the end.
         let slot = self.responses.clone().acquire_owned().await.ok();
-        // The query is left out because it may carry tokens.
-        let (method, path) = (request.method().clone(), request.uri().path().to_owned());
         let visitor = Visitor { address: peer.ip().to_canonical(), is_secure: self.tls.is_some() };
+        let entry = Entry::begin(&request, visitor.address);
         let response = self.service.respond(request, visitor, &self.timeouts).await;
-        log::info(format_args!("{} {method} {path} {}", visitor.address, response.status().as_u16()));
-        Ok(response.map(|body| TrackedBody::new(body, active, slot).boxed_unsync()))
+        let entry = PendingEntry::new(entry, response.status().as_u16(), self.access_log.clone());
+        Ok(response.map(|body| TrackedBody::new(body, active, Some(entry), slot).boxed_unsync()))
     }
 }

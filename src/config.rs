@@ -3,6 +3,7 @@ use std::{net::SocketAddr, path::PathBuf, time::Duration};
 use hyper::header::HeaderValue;
 
 use crate::{
+    access_log::AccessLogOptions,
     auth::AuthSettings,
     proxy::ProxyRule,
     rules::{HeaderRule, RedirectRule, RewriteRule},
@@ -17,6 +18,7 @@ pub struct Config {
     pub redirect_http: Option<SocketAddr>,
     /// Applies to each listening address on its own.
     pub max_connections: u16,
+    pub access_log: AccessLogOptions,
     pub timeouts: Timeouts,
 }
 

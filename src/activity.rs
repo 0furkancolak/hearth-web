@@ -14,7 +14,7 @@ use bytes::Bytes;
 use hyper::body::{Body as HttpBody, Frame, SizeHint};
 use tokio::{sync::OwnedSemaphorePermit, time::Instant};
 
-use crate::body::Body;
+use crate::{access_log::PendingEntry, body::Body};
 
 pub struct Activity {
     state: Mutex<State>,
@@ -96,15 +96,21 @@ impl Drop for ActiveRequest {
 pub struct TrackedBody {
     inner: Body,
     request: ActiveRequest,
+    log_entry: Option<PendingEntry>,
     /// Held until the response ends, which bounds the number of open files.
     _slot: Option<OwnedSemaphorePermit>,
 }
 
 impl TrackedBody {
-    pub fn new(inner: Body, request: ActiveRequest, slot: Option<OwnedSemaphorePermit>) -> Self {
+    pub fn new(
+        inner: Body,
+        request: ActiveRequest,
+        log_entry: Option<PendingEntry>,
+        slot: Option<OwnedSemaphorePermit>,
+    ) -> Self {
         // A client that never opens its window never polls the body at all.
         request.handed_out_data();
-        Self { inner, request, _slot: slot }
+        Self { inner, request, log_entry, _slot: slot }
     }
 }
 
@@ -115,8 +121,11 @@ impl HttpBody for TrackedBody {
     fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context) -> Poll<Option<io::Result<Frame<Bytes>>>> {
         self.request.was_asked_for_data();
         let polled = Pin::new(&mut self.inner).poll_frame(cx);
-        if let Poll::Ready(Some(Ok(_))) = &polled {
+        if let Poll::Ready(Some(Ok(frame))) = &polled {
             self.request.handed_out_data();
+            if let (Some(entry), Some(data)) = (&mut self.log_entry, frame.data_ref()) {
+                entry.add_bytes(data.len());
+            }
         }
         polled
     }

@@ -8,8 +8,9 @@ use clap::{Parser, Subcommand};
 use hyper::header::HeaderValue;
 
 use crate::{
+    access_log::LogFormat,
     config::Config,
-    settings::{AcmeSettings, CertificateSettings, Settings, SiteSettings},
+    settings::{AcmeSettings, CertificateSettings, LogSettings, Settings, SiteSettings},
 };
 
 /// Serve a directory over HTTP or HTTPS.
@@ -62,6 +63,14 @@ pub struct Args {
     /// Cache-Control header sent with files
     #[arg(long, value_name = "VALUE", default_value = "no-cache")]
     cache_control: HeaderValue,
+
+    /// Form of the line that is written for every request
+    #[arg(long, value_enum, value_name = "FORMAT", default_value_t)]
+    log_format: LogFormat,
+
+    /// Append these lines to a file outside ROOT instead of printing them
+    #[arg(long, value_name = "FILE")]
+    access_log: Option<PathBuf>,
 
     /// Also listen here for plain HTTP and redirect visitors to HTTPS
     #[arg(long, value_name = "IP:PORT", value_parser = parse_listen_address)]
@@ -143,6 +152,7 @@ impl Args {
             redirect_http: self.redirect_http,
             certificates: certificates.into_iter().collect(),
             acme,
+            log: LogSettings { format: self.log_format, file: self.access_log },
             sites: vec![site],
         }
     }

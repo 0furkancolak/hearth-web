@@ -15,6 +15,7 @@ use serde::{Deserialize, Deserializer, de::Error};
 use tokio_rustls::rustls::pki_types::DnsName;
 
 use crate::{
+    access_log::{AccessLogOptions, LogFormat},
     auth::AuthSettings,
     config::{
         AcmeOptions, CertificateFiles, CleanUrls, Config, Development, Directories, HiddenFiles,
@@ -37,6 +38,8 @@ pub struct Settings {
     #[serde(default, rename = "certificate")]
     pub certificates: Vec<CertificateSettings>,
     pub acme: Option<AcmeSettings>,
+    #[serde(default)]
+    pub log: LogSettings,
     #[serde(rename = "site")]
     pub sites: Vec<SiteSettings>,
 }
@@ -58,6 +61,14 @@ pub struct AcmeSettings {
     pub production: bool,
     pub directory: Option<String>,
     pub ca: Option<PathBuf>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LogSettings {
+    #[serde(default)]
+    pub format: LogFormat,
+    pub file: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -138,6 +149,10 @@ impl Settings {
             tls,
             redirect_http: self.redirect_http,
             max_connections: self.max_connections.get(),
+            access_log: AccessLogOptions {
+                format: self.log.format,
+                file: self.log.file.map(|file| directory.join(file)),
+            },
             timeouts: Timeouts::default(),
         })
     }

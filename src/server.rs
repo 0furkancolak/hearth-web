@@ -7,6 +7,7 @@ use tokio_rustls::{TlsAcceptor, rustls::ServerConfig};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    access_log::AccessLog,
     acme,
     certificate::CertificateStore,
     config::{Config, TlsMode},
@@ -41,6 +42,10 @@ impl Server {
         if tls.is_none() && router.asks_for_passwords() {
             log::warning(format_args!("without TLS, passwords can be read by anyone on the network path"));
         }
+        if let Some(file) = &config.access_log.file {
+            router.ensure_outside(file)?;
+        }
+        let access_log = Arc::new(AccessLog::open(config.access_log)?);
         let timeouts = Arc::new(config.timeouts);
         let endpoint = |listener, tls, service| Endpoint {
             listener,
@@ -48,6 +53,7 @@ impl Server {
                 service,
                 tls,
                 timeouts: Arc::clone(&timeouts),
+                access_log: Arc::clone(&access_log),
                 responses: Arc::new(Semaphore::new(config.max_connections.into())),
             },
             max_connections: config.max_connections,

@@ -187,3 +187,25 @@ fn warns_once_when_all_connections_are_taken() {
     let errors = server.stderr();
     assert_eq!(errors.matches("warning: all 1 connections are in use").count(), 1, "{errors}");
 }
+
+#[test]
+fn writes_json_to_a_log_file_outside_the_root() {
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("site");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("a.txt"), "hello").unwrap();
+    let inside = root.join("access.log");
+    let output = run_to_end(&root, &["--access-log", inside.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!inside.exists());
+
+    let file = parent.path().join("access.log");
+    let arguments = ["--log-format", "json", "--access-log", file.to_str().unwrap()];
+    let mut server = ServerProcess::start(&root, "127.0.0.1:0", &arguments);
+    get(server.address, "/a.txt?token=hunter2");
+    server.signal(libc::SIGTERM);
+    server.wait();
+    let entry: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!((&entry["path"], &entry["bytes"]), (&"/a.txt".into(), &5.into()));
+    assert_eq!((&entry["host"], &entry["protocol"]), (&"localhost".into(), &"HTTP/1.1".into()));
+}
