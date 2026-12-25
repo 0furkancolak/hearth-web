@@ -1,0 +1,39 @@
+# Read by packaging/licenses.py.
+
+# Copyright holders of crates that come without a licence file. The first entry that fits counts.
+# "source" says where the name was found.
+
+[[holder]]
+crates = ["alloc-stdlib *"]
+notice = "Copyright (c) 2016 Dropbox, Inc."
+source = "https://github.com/dropbox/rust-alloc-no-stdlib LICENSE"
+
+[[holder]]
+crates = ["brotli-decompressor *"]
+notice = "Copyright (c) 2016 Dropbox, Inc."
+source = "LICENSE of the crate"
+
+[[holder]]
+crates = ["asn1-rs-impl *"]
+notice = "Copyright (c) 2017 Pierre Chifflier"
+source = "https://github.com/rusticata/asn1-rs LICENSE-MIT"
+
+[[holder]]
+crates = ["async-http-codec *"]
+notice = "Copyright holder not stated. The crate is published by Florian Uekermann"
+source = "https://crates.io/crates/async-http-codec, the crate has no licence file"
+
+[[holder]]
+crates = ["async-web-client *"]
+notice = "Copyright holder not stated. The source is published by FlorianUekermann on GitHub"
+source = "https://github.com/FlorianUekermann/async-web-client has no licence file"
+
+# Notices that cargo-about does not know. A file is in the repository, or "crate version:path".
+
+[[extra]]
+title = "Parts of minimal-lexical derived from Go"
+files = ["minimal-lexical 0.2.1:LICENSE.md"]
+
+[[extra]]
+title = "Notices of AWS-LC, the C library in aws-lc-sys"
+files = ["aws-lc-sys 0.48.0:aws-lc/LICENSE"]
