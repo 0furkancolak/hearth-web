@@ -1,7 +1,11 @@
 //! Follows SIGHUP: the usual request to read the settings again, but also what a program
 //! receives when its terminal window is closed.
 
-use std::{fs::File, io, path::PathBuf};
+use std::{
+    fs::File,
+    io::{self, Write},
+    path::PathBuf,
+};
 
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio_util::sync::CancellationToken;
@@ -45,9 +49,10 @@ impl Hangups {
     }
 }
 
-/// This file can only be opened by processes that still have a controlling terminal.
+/// Opening this file fails without a controlling terminal. macOS still opens it for the first
+/// process of a closed window, and only writing, even of nothing, tells that the window is gone.
 fn has_terminal() -> bool {
-    File::open(TERMINAL).is_ok()
+    File::options().write(true).open(TERMINAL).and_then(|mut terminal| terminal.write(&[])).is_ok()
 }
 
 fn is_ignored() -> bool {

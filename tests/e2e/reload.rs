@@ -1,8 +1,4 @@
-use std::{
-    fs,
-    io::{BufRead, Read},
-    path::Path,
-};
+use std::{fs, io::Read, path::Path};
 
 use crate::{
     client::get,
@@ -17,11 +13,7 @@ fn change_settings(directory: &Path, sites: &str) {
 /// Asks for new settings and waits until they are in use.
 fn reload(server: &mut ServerProcess) {
     server.signal(libc::SIGHUP);
-    let mut line = String::new();
-    while !line.contains("again") {
-        line.clear();
-        assert_ne!(server.stdout.as_mut().unwrap().read_line(&mut line).unwrap(), 0);
-    }
+    server.wait_for_output("again");
 }
 
 #[test]

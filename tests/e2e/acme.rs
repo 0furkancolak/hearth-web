@@ -1,6 +1,6 @@
 use std::{
     fs,
-    io::{BufRead, Read, Write},
+    io::{Read, Write},
     net::{SocketAddr, TcpListener},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
@@ -91,7 +91,7 @@ fn a_failing_acme_server_is_reported_and_does_not_block_shutdown() {
     let acme = start_broken_acme_server(&fixture);
     let url = format!("https://localhost:{}/dir", acme.port());
     let mut server = fixture.start("127.0.0.1:0".parse().unwrap(), &url);
-    thread::sleep(Duration::from_millis(500));
+    server.wait_for_error("error: acme:");
     server.signal(libc::SIGTERM);
     assert!(server.wait().success());
     let errors = server.stderr();
@@ -184,18 +184,6 @@ fn pebble_config(
     )
 }
 
-fn wait_for_log(server: &mut ServerProcess, wanted: &str) {
-    let mut line = String::new();
-    while !line.contains(wanted) {
-        line.clear();
-        assert_ne!(
-            server.stdout.as_mut().unwrap().read_line(&mut line).unwrap(),
-            0,
-            "log ended before {wanted:?}"
-        );
-    }
-}
-
 #[test]
 #[ignore = "needs a Pebble binary named by the PEBBLE variable"]
 fn obtains_and_reuses_a_certificate_from_pebble() {
@@ -205,13 +193,13 @@ fn obtains_and_reuses_a_certificate_from_pebble() {
     let root = pebble.issuing_root(&fixture);
 
     let mut server = fixture.start(listen, &pebble.url());
-    wait_for_log(&mut server, "acme: certificate saved");
+    server.wait_for_output("acme: certificate saved");
     assert_eq!(get_over_tls(server.address, "localhost", "/", &root).body, b"secure");
     server.signal(libc::SIGTERM);
     assert!(server.wait().success());
 
     let mut restarted = fixture.start(listen, &pebble.url());
-    wait_for_log(&mut restarted, "acme: using cached certificate");
+    restarted.wait_for_output("acme: using cached certificate");
     assert_eq!(get_over_tls(restarted.address, "localhost", "/", &root).body, b"secure");
 }
 
@@ -231,9 +219,9 @@ fn renews_a_short_lived_certificate_without_a_restart() {
     let root = pebble.issuing_root(&fixture);
 
     let mut server = fixture.start(listen, &pebble.url());
-    wait_for_log(&mut server, "acme: new certificate in use");
+    server.wait_for_output("acme: new certificate in use");
     let first = served_certificate(server.address, &root);
-    wait_for_log(&mut server, "acme: new certificate in use");
+    server.wait_for_output("acme: new certificate in use");
     let renewed = served_certificate(server.address, &root);
     assert!(first != renewed);
     assert_eq!(get_over_tls(server.address, "localhost", "/", &root).body, b"secure");

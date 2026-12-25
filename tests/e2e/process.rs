@@ -72,6 +72,16 @@ impl ServerProcess {
         }
     }
 
+    /// Reads standard output up to a line with `wanted`.
+    pub fn wait_for_output(&mut self, wanted: &str) {
+        let mut line = String::new();
+        while !line.contains(wanted) {
+            line.clear();
+            let length = self.stdout.as_mut().unwrap().read_line(&mut line).unwrap();
+            assert_ne!(length, 0, "output ended before {wanted:?}");
+        }
+    }
+
     /// Everything written to standard error; call it after [`Self::wait`].
     pub fn stderr(&mut self) -> String {
         if let Some(collector) = self.error_collector.take() {

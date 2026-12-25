@@ -17,4 +17,5 @@ mod redirect;
 mod reload;
 mod server;
 mod settings;
+mod terminal;
 mod tls;
