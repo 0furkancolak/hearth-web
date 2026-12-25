@@ -93,3 +93,51 @@ fn cache_control_applies_to_files_only() {
     let invalid = run_to_end(root.path(), &["--cache-control", "a\r\nX-Injected: 1"]);
     assert_eq!(invalid.status.code(), Some(2));
 }
+
+#[test]
+fn clean_urls_find_html_files_under_the_same_rules() {
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("site");
+    fs::create_dir_all(root.join("both")).unwrap();
+    for name in ["about.html", "about.txt", "both.html", "both/index.html", ".hidden.html", "404.html"] {
+        fs::write(root.join(name), name).unwrap();
+    }
+    fs::write(parent.path().join("secret.html"), "secret").unwrap();
+    symlink("../secret.html", root.join("leak.html")).unwrap();
+    let server = ServerProcess::start(&root, LOOPBACK, &["--clean-urls"]);
+    let cases = [
+        ("/about", 200, "about.html"),
+        ("/about.html", 200, "about.html"),
+        ("/about.txt", 200, "about.txt"),
+        ("/both/", 200, "both/index.html"),
+        ("/both", 301, "301 Moved Permanently\n"),
+        ("/about/", 404, "404.html"),
+        ("/.hidden", 404, "404.html"),
+        ("/leak", 404, "404.html"),
+        ("/other", 404, "404.html"),
+    ];
+    for (target, status, body) in cases {
+        let response = get(server.address, target);
+        assert_eq!((response.status, response.text().as_str()), (status, body), "{target}");
+    }
+    assert_eq!(get(server.address, "/about").header("content-type"), Some("text/html; charset=utf-8"));
+    let without = ServerProcess::start(&root, LOOPBACK, &[]);
+    assert_eq!(get(without.address, "/about").status, 404);
+}
+
+#[test]
+fn failed_preconditions_are_reported() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("a.txt"), "hello").unwrap();
+    let server = ServerProcess::start(root.path(), LOOPBACK, &[]);
+    let etag = get(server.address, "/a.txt").header("etag").unwrap().to_owned();
+    let cases = [
+        (("If-Match", etag.as_str()), 206),
+        (("If-Match", "\"old\""), 412),
+        (("If-Unmodified-Since", "Sun, 09 Sep 2001 01:46:40 GMT"), 412),
+    ];
+    for (condition, status) in cases {
+        let headers = [condition, ("Range", "bytes=0-1"), ("If-None-Match", "\"other\"")];
+        assert_eq!(send(server.address, "GET", "/a.txt", &headers).status, status, "{condition:?}");
+    }
+}

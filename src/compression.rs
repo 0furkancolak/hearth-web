@@ -1,6 +1,6 @@
 use async_compression::{
     Level,
-    tokio::bufread::{BrotliEncoder, GzipEncoder},
+    tokio::bufread::{BrotliEncoder, GzipEncoder, ZstdEncoder},
 };
 use hyper::{HeaderMap, header::ACCEPT_ENCODING};
 use tokio::io::{AsyncRead, BufReader};
@@ -17,17 +17,28 @@ const COMPRESSIBLE_APPLICATION_TYPES: [&str; 4] =
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Encoding {
     Brotli,
+    Zstd,
     Gzip,
 }
 
 /// Most compact first, which decides between equally welcome encodings.
-const BY_PREFERENCE: [Encoding; 2] = [Encoding::Brotli, Encoding::Gzip];
+pub const BY_PREFERENCE: [Encoding; 3] = [Encoding::Brotli, Encoding::Zstd, Encoding::Gzip];
 
 impl Encoding {
     pub fn name(self) -> &'static str {
         match self {
             Self::Brotli => "br",
+            Self::Zstd => "zstd",
             Self::Gzip => "gzip",
+        }
+    }
+
+    /// What compression tools append to the name of a file.
+    pub fn file_extension(self) -> &'static str {
+        match self {
+            Self::Brotli => "br",
+            Self::Zstd => "zst",
+            Self::Gzip => "gz",
         }
     }
 
@@ -35,6 +46,7 @@ impl Encoding {
         let reader = BufReader::new(reader);
         match self {
             Self::Brotli => body::stream(BrotliEncoder::with_quality(reader, BROTLI_QUALITY)),
+            Self::Zstd => body::stream(ZstdEncoder::new(reader)),
             Self::Gzip => body::stream(GzipEncoder::new(reader)),
         }
     }
@@ -50,13 +62,13 @@ pub fn is_worthwhile(content_type: &str, length: u64) -> bool {
     is_text && length >= MIN_LENGTH
 }
 
-/// Picks the encoding the client likes best, or `None` to send the file as it is.
-pub fn negotiate(headers: &HeaderMap) -> Option<Encoding> {
+/// Picks the available encoding the client likes best, or `None` to send the file as it is.
+pub fn negotiate(headers: &HeaderMap, available: &[Encoding]) -> Option<Encoding> {
     let accepted = AcceptedEncodings::parse(headers);
     let identity = accepted.explicit_weight("identity").unwrap_or(0.0);
     let mut best = None;
     let mut best_weight = 0.0;
-    for encoding in BY_PREFERENCE {
+    for &encoding in available {
         let weight = accepted.weight(encoding.name());
         if weight > best_weight && weight >= identity {
             best = Some(encoding);

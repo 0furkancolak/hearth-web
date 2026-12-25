@@ -14,7 +14,7 @@ use tokio::io::AsyncSeekExt;
 
 use crate::{
     body::{self, Body, ExactLength},
-    compression::{self, Encoding},
+    compression::{self, BY_PREFERENCE, Encoding},
     conditional::Validators,
     range::{self, ByteRange, RangeRequest},
     respond::{header_value, plain},
@@ -24,22 +24,32 @@ use crate::{
 /// Answers with a file, honouring conditions, ranges and compression.
 pub async fn send_file<B>(open: OpenFile, request: &Request<B>) -> io::Result<Response<Body>> {
     let is_compressible = compression::is_worthwhile(&open.content_type, open.length);
-    let encoding = if is_compressible { requested_encoding(request.headers()) } else { None };
+    let encoding = match open.stored_as {
+        None if is_compressible => requested_encoding(request.headers(), &BY_PREFERENCE),
+        stored => stored,
+    };
     let validators = match encoding {
         Some(encoding) => open.validators.for_encoding(encoding.name()),
         None => open.validators.clone(),
     };
     let content_type = header_value(&open.content_type)?;
+    let open_varies = open.has_stored_encodings;
 
-    let mut response = if validators.is_not_modified(request.headers()) {
+    let mut response = if validators.is_precondition_failed(request.headers()) {
+        return Ok(plain(StatusCode::PRECONDITION_FAILED));
+    } else if validators.is_not_modified(request.headers()) {
         not_modified()
+    } else if let Some(encoding) = open.stored_as {
+        let mut response = whole_file(open.file, open.length, request.method());
+        response.headers_mut().insert(CONTENT_ENCODING, HeaderValue::from_static(encoding.name()));
+        response
     } else if let Some(encoding) = encoding {
         compressed_file(open, encoding, request.method())
     } else {
         whole_or_partial_file(open, request).await?
     };
     let headers = response.headers_mut();
-    if is_compressible {
+    if is_compressible || open_varies {
         headers.insert(VARY, HeaderValue::from_static("Accept-Encoding"));
     }
     add_validators(headers, &validators)?;
@@ -58,10 +68,10 @@ pub fn send_page(open: OpenFile, status: StatusCode, method: &Method) -> io::Res
     Ok(response)
 }
 
-/// Ranges always address the plain file, because compressed bytes are produced on the fly
+/// Ranges always address the plain file, because most compressed bytes are produced on the fly
 /// and cannot be resumed reliably.
-fn requested_encoding(headers: &HeaderMap) -> Option<Encoding> {
-    if headers.contains_key(RANGE) { None } else { compression::negotiate(headers) }
+pub fn requested_encoding(headers: &HeaderMap, available: &[Encoding]) -> Option<Encoding> {
+    if headers.contains_key(RANGE) { None } else { compression::negotiate(headers, available) }
 }
 
 async fn whole_or_partial_file<B>(open: OpenFile, request: &Request<B>) -> io::Result<Response<Body>> {

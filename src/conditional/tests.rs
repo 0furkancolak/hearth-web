@@ -2,7 +2,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hyper::{
     HeaderMap,
-    header::{HeaderName, IF_MODIFIED_SINCE, IF_NONE_MATCH, IF_RANGE},
+    header::{HeaderName, IF_MATCH, IF_MODIFIED_SINCE, IF_NONE_MATCH, IF_RANGE, IF_UNMODIFIED_SINCE},
 };
 
 use super::Validators;
@@ -49,6 +49,28 @@ fn if_modified_since_compares_whole_seconds() {
     assert!(validators().is_not_modified(&headers(&[(IF_MODIFIED_SINCE, SAME_DATE)])));
     assert!(!validators().is_not_modified(&headers(&[(IF_MODIFIED_SINCE, EARLIER_DATE)])));
     assert!(!validators().is_not_modified(&headers(&[(IF_MODIFIED_SINCE, "yesterday")])));
+}
+
+#[test]
+fn if_match_needs_a_strong_tag_of_this_version() {
+    let etag = validators().etag;
+    for current in [etag.clone(), format!("\"other\", {etag}"), "*".to_owned()] {
+        assert!(!validators().is_precondition_failed(&headers(&[(IF_MATCH, &current)])), "{current}");
+    }
+    for stale in [format!("W/{etag}"), "\"other\"".to_owned()] {
+        assert!(validators().is_precondition_failed(&headers(&[(IF_MATCH, &stale)])), "{stale}");
+    }
+    let compressed = validators().for_encoding("gzip");
+    assert!(compressed.is_precondition_failed(&headers(&[(IF_MATCH, &compressed.etag)])));
+}
+
+#[test]
+fn if_unmodified_since_is_overridden_by_if_match() {
+    let is_failed = |entries: &[_]| validators().is_precondition_failed(&headers(entries));
+    assert!(!is_failed(&[(IF_UNMODIFIED_SINCE, SAME_DATE)]));
+    assert!(is_failed(&[(IF_UNMODIFIED_SINCE, EARLIER_DATE)]));
+    assert!(!is_failed(&[(IF_UNMODIFIED_SINCE, "yesterday")]));
+    assert!(!is_failed(&[(IF_MATCH, "*"), (IF_UNMODIFIED_SINCE, EARLIER_DATE)]));
 }
 
 #[test]

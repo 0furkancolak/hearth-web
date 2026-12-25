@@ -1,9 +1,9 @@
 use hyper::{HeaderMap, header::ACCEPT_ENCODING};
 
-use super::{Encoding, is_worthwhile, negotiate};
+use super::{BY_PREFERENCE, Encoding, is_worthwhile, negotiate};
 
 fn negotiated(header: &str) -> Option<Encoding> {
-    negotiate(&HeaderMap::from_iter([(ACCEPT_ENCODING, header.parse().unwrap())]))
+    negotiate(&HeaderMap::from_iter([(ACCEPT_ENCODING, header.parse().unwrap())]), &BY_PREFERENCE)
 }
 
 #[test]
@@ -14,7 +14,9 @@ fn follows_the_weights_of_the_client() {
         ("br;q=0.5, gzip;q=0.8", Some(Encoding::Gzip)),
         ("GZIP ; Q=0.3", Some(Encoding::Gzip)),
         ("*", Some(Encoding::Brotli)),
-        ("br;q=0, *;q=0.1", Some(Encoding::Gzip)),
+        ("br;q=0, *;q=0.1", Some(Encoding::Zstd)),
+        ("br;q=0, zstd;q=0, *;q=0.1", Some(Encoding::Gzip)),
+        ("gzip, zstd", Some(Encoding::Zstd)),
         ("identity, gzip;q=0.5", None),
         ("identity;q=0.5, gzip", Some(Encoding::Gzip)),
     ];
@@ -25,12 +27,19 @@ fn follows_the_weights_of_the_client() {
 
 #[test]
 fn sends_the_file_as_it_is_when_nothing_fits() {
-    assert_eq!(negotiate(&HeaderMap::new()), None);
+    assert_eq!(negotiate(&HeaderMap::new(), &BY_PREFERENCE), None);
     for header in
         ["", "identity", "deflate", "gzip;q=0", "*;q=0", "gzip;q=2", "gzip;q=NaN", "gzip;q=x", "gzip;v=1"]
     {
         assert_eq!(negotiated(header), None, "{header:?}");
     }
+}
+
+#[test]
+fn chooses_among_the_available_encodings() {
+    let headers = HeaderMap::from_iter([(ACCEPT_ENCODING, "br, gzip".parse().unwrap())]);
+    assert_eq!(negotiate(&headers, &[Encoding::Zstd, Encoding::Gzip]), Some(Encoding::Gzip));
+    assert_eq!(negotiate(&headers, &[Encoding::Zstd]), None);
 }
 
 #[test]

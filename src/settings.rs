@@ -16,8 +16,8 @@ use tokio_rustls::rustls::pki_types::DnsName;
 
 use crate::{
     config::{
-        AcmeOptions, CertificateFiles, Config, Development, Directories, HiddenFiles, SiteConfig,
-        SiteOptions, Timeouts, TlsMode,
+        AcmeOptions, CertificateFiles, CleanUrls, Config, Development, Directories, HiddenFiles,
+        Precompressed, SiteConfig, SiteOptions, Timeouts, TlsMode,
     },
     proxy::ProxyRule,
     rules::{HeaderRule, RedirectRule, RewriteRule},
@@ -70,6 +70,10 @@ pub struct SiteSettings {
     pub serve_hidden: bool,
     #[serde(default)]
     pub list: bool,
+    #[serde(default)]
+    pub clean_urls: bool,
+    #[serde(default)]
+    pub precompressed: bool,
     /// Make open pages reload when a file changes.
     #[serde(default)]
     pub reload: bool,
@@ -150,6 +154,8 @@ impl SiteSettings {
             root,
             serve_hidden: false,
             list: false,
+            clean_urls: false,
+            precompressed: false,
             reload: false,
             fallback: None,
             cache_control: default_cache_control(),
@@ -171,6 +177,8 @@ impl SiteSettings {
                 hidden_files: if self.serve_hidden { HiddenFiles::Serve } else { HiddenFiles::Refuse },
                 directories: if self.list { Directories::List } else { Directories::IndexOnly },
                 fallback: self.fallback,
+                clean_urls: if self.clean_urls { CleanUrls::AddHtml } else { CleanUrls::Off },
+                precompressed: if self.precompressed { Precompressed::Prefer } else { Precompressed::Ignore },
                 cache_control: self.cache_control,
             },
             development: if self.reload { Development::LiveReload } else { Development::Off },

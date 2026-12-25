@@ -2,7 +2,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hyper::{
     HeaderMap,
-    header::{HeaderName, IF_MODIFIED_SINCE, IF_NONE_MATCH, IF_RANGE},
+    header::{HeaderName, IF_MATCH, IF_MODIFIED_SINCE, IF_NONE_MATCH, IF_RANGE, IF_UNMODIFIED_SINCE},
 };
 
 /// First second of the year 10000, which an HTTP date cannot express.
@@ -28,6 +28,20 @@ impl Validators {
         Self { etag: format!("W/\"{tag}-{encoding}\""), last_modified: self.last_modified }
     }
 
+    /// Whether the client only wants a version that is no longer there.
+    pub fn is_precondition_failed(&self, headers: &HeaderMap) -> bool {
+        if headers.contains_key(IF_MATCH) {
+            // Weak tags never match here, unlike in `If-None-Match`.
+            let is_strong = !self.etag.starts_with("W/");
+            return !listed_etags(headers, IF_MATCH)
+                .any(|candidate| candidate == "*" || is_strong && candidate == self.etag);
+        }
+        match (self.last_modified, date_header(headers, IF_UNMODIFIED_SINCE)) {
+            (Some(modified), Some(since)) => modified > since,
+            _ => false,
+        }
+    }
+
     pub fn is_not_modified(&self, headers: &HeaderMap) -> bool {
         if headers.contains_key(IF_NONE_MATCH) {
             return self.matches_any_etag(headers);
@@ -49,14 +63,14 @@ impl Validators {
     }
 
     fn matches_any_etag(&self, headers: &HeaderMap) -> bool {
-        headers
-            .get_all(IF_NONE_MATCH)
-            .iter()
-            .filter_map(|value| value.to_str().ok())
-            .flat_map(|value| value.split(','))
-            .map(str::trim)
+        listed_etags(headers, IF_NONE_MATCH)
             .any(|candidate| candidate == "*" || opaque_tag(candidate) == opaque_tag(&self.etag))
     }
+}
+
+fn listed_etags(headers: &HeaderMap, name: HeaderName) -> impl Iterator<Item = &str> {
+    let values = headers.get_all(name).into_iter().filter_map(|value| value.to_str().ok());
+    values.flat_map(|value| value.split(',')).map(str::trim)
 }
 
 /// `If-None-Match` ignores whether tags are weak.

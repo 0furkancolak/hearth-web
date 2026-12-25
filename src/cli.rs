@@ -40,6 +40,14 @@ pub struct Args {
     #[arg(long)]
     list: bool,
 
+    /// Let /about find about.html
+    #[arg(long)]
+    clean_urls: bool,
+
+    /// Send FILE.br, FILE.zst or FILE.gz instead of compressing FILE, unless they are older than it
+    #[arg(long)]
+    precompressed: bool,
+
     /// Reload open pages when a file changes, for development
     #[arg(long)]
     reload: bool,
@@ -110,6 +118,8 @@ impl Args {
         let site = SiteSettings {
             serve_hidden: self.serve_hidden,
             list: self.list,
+            clean_urls: self.clean_urls,
+            precompressed: self.precompressed,
             reload: self.reload,
             fallback: self.fallback,
             cache_control: self.cache_control,

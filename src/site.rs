@@ -3,6 +3,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     io::{self, ErrorKind},
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 use anyhow::{Context, ensure};
@@ -11,13 +12,15 @@ use cap_std::{
     fs::{Dir, DirEntry, Metadata, OpenOptions, OpenOptionsExt},
 };
 
-use hyper::header::HeaderValue;
+use hyper::{HeaderMap, header::HeaderValue};
 
 use crate::{
+    compression::{BY_PREFERENCE, Encoding},
     conditional::Validators,
-    config::{Directories, HiddenFiles, SiteOptions},
+    config::{CleanUrls, Directories, HiddenFiles, Precompressed, SiteOptions},
     listing::{Entry, Listing},
     request_path::RequestPath,
+    send_file::requested_encoding,
 };
 
 const INDEX_FILE: &str = "index.html";
@@ -35,14 +38,23 @@ pub struct Site {
     hidden_files: HiddenFiles,
     directories: Directories,
     fallback: Option<RequestPath>,
+    clean_urls: CleanUrls,
+    precompressed: Precompressed,
     cache_control: HeaderValue,
 }
 
 pub struct OpenFile {
+    /// Relative to the root.
+    path: PathBuf,
+    modified: SystemTime,
     pub file: File,
     pub length: u64,
     pub validators: Validators,
     pub content_type: String,
+    /// Set when the file already holds compressed content of the given type.
+    pub stored_as: Option<Encoding>,
+    /// Whether another client may get a stored compressed copy instead.
+    pub has_stored_encodings: bool,
 }
 
 pub enum Found {
@@ -65,6 +77,8 @@ impl Site {
             hidden_files: options.hidden_files,
             directories: options.directories,
             fallback: None,
+            clean_urls: options.clean_urls,
+            precompressed: options.precompressed,
             cache_control: options.cache_control,
         };
         if let Some(name) = options.fallback {
@@ -106,9 +120,46 @@ impl Site {
             return Ok(self.missing());
         }
         match self.look_up(request) {
-            Err(error) if is_missing(&error) => Ok(self.fall_back()),
+            Err(error) if is_missing(&error) => {
+                Ok(self.find_clean_url(request).map_or_else(|| self.fall_back(), Found::File))
+            }
             outcome => outcome,
         }
+    }
+
+    fn find_clean_url(&self, request: &RequestPath) -> Option<OpenFile> {
+        let is_candidate = self.clean_urls == CleanUrls::AddHtml && !request.has_trailing_slash();
+        let mut path = request.relative().into_os_string();
+        path.push(".html");
+        is_candidate.then(|| self.open_file(Path::new(&path)).ok()).flatten()
+    }
+
+    /// Replaces the file with a stored compressed copy if the client accepts one.
+    pub fn prefer_precompressed(&self, file: OpenFile, headers: &HeaderMap) -> OpenFile {
+        if self.precompressed == Precompressed::Ignore {
+            return file;
+        }
+        let mut copies: Vec<OpenFile> =
+            BY_PREFERENCE.into_iter().filter_map(|encoding| self.open_copy(&file, encoding)).collect();
+        let available: Vec<Encoding> = copies.iter().filter_map(|copy| copy.stored_as).collect();
+        let wanted = requested_encoding(headers, &available);
+        match copies.iter().position(|copy| copy.stored_as == wanted) {
+            Some(position) => copies.swap_remove(position),
+            None => OpenFile { has_stored_encodings: !available.is_empty(), ..file },
+        }
+    }
+
+    fn open_copy(&self, original: &OpenFile, encoding: Encoding) -> Option<OpenFile> {
+        let mut path = original.path.clone().into_os_string();
+        path.push(".");
+        path.push(encoding.file_extension());
+        let copy = self.open_file(Path::new(&path)).ok()?;
+        (copy.modified >= original.modified).then(|| OpenFile {
+            content_type: original.content_type.clone(),
+            stored_as: Some(encoding),
+            has_stored_encodings: true,
+            ..copy
+        })
     }
 
     fn is_refused(&self, request: &RequestPath) -> bool {
@@ -214,11 +265,16 @@ impl Site {
         }
         let file = self.open_without_blocking(path)?;
         let metadata = file.metadata()?;
+        let modified = metadata.modified()?;
         Ok(OpenFile {
+            path: path.to_owned(),
+            modified,
             length: metadata.len(),
-            validators: Validators::new(metadata.modified()?, metadata.len()),
+            validators: Validators::new(modified, metadata.len()),
             content_type: content_type(path),
             file,
+            stored_as: None,
+            has_stored_encodings: false,
         })
     }
 

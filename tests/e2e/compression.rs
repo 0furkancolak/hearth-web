@@ -1,12 +1,20 @@
-use std::{fs, fs::File, io::Read, io::Write};
+use std::{
+    fs,
+    fs::File,
+    io::{Read, Write},
+    os::unix::fs::symlink,
+    time::{Duration, SystemTime},
+};
 
-use async_compression::tokio::bufread::{BrotliDecoder, GzipDecoder};
+use async_compression::tokio::bufread::{BrotliDecoder, GzipDecoder, ZstdDecoder};
 use tempfile::TempDir;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
+use hearth_web::config::Precompressed;
+
 use crate::{
     client::{Response, connect, get, request_text, send},
-    server::TestServer,
+    server::{TestServer, config},
 };
 
 fn page() -> String {
@@ -44,6 +52,10 @@ fn text_is_compressed_when_accepted() {
     let brotli = fetch("gzip, br");
     assert_eq!(brotli.header("content-encoding"), Some("br"));
     assert_eq!(read_all(BrotliDecoder::new(brotli.body.as_slice())), page());
+
+    let zstd = fetch("gzip, zstd");
+    assert_eq!(zstd.header("content-encoding"), Some("zstd"));
+    assert_eq!(read_all(ZstdDecoder::new(zstd.body.as_slice())), page());
 
     let plain = fetch("gzip;q=0, br;q=0");
     assert_eq!((plain.header("content-encoding"), plain.header("vary")), (None, Some("Accept-Encoding")));
@@ -122,4 +134,47 @@ fn a_file_truncated_while_compressing_is_not_passed_off_as_complete() {
     File::options().write(true).open(&path).unwrap().set_len(0).unwrap();
     let _ = stream.read_to_end(&mut raw);
     assert!(!raw.ends_with(Response::LAST_CHUNK));
+}
+
+#[test]
+fn stored_copies_are_sent_only_when_current_and_accepted() {
+    let parent = tempfile::tempdir().unwrap();
+    let root = parent.path().join("site");
+    fs::create_dir(&root).unwrap();
+    for name in ["app.wasm", "app.wasm.gz", "app.wasm.br", "old.js", "leak.js", "plain.js"] {
+        fs::write(root.join(name), name).unwrap();
+    }
+    File::create(root.join("old.js.gz"))
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(60))
+        .unwrap();
+    fs::write(parent.path().join("secret"), "secret").unwrap();
+    symlink("../secret", root.join("leak.js.gz")).unwrap();
+
+    let mut config = config(&root);
+    config.sites[0].files.precompressed = Precompressed::Prefer;
+    let server = TestServer::start(config);
+    let cases = [
+        ("/app.wasm", "gzip, br", Some("br"), "app.wasm.br"),
+        ("/app.wasm", "gzip", Some("gzip"), "app.wasm.gz"),
+        ("/app.wasm", "zstd", None, "app.wasm"),
+        ("/old.js", "gzip", None, "old.js"),
+        ("/leak.js", "gzip", None, "leak.js"),
+        ("/app.wasm.br", "br", None, "app.wasm.br"),
+    ];
+    for (target, accepted, encoding, body) in cases {
+        let response = send(server.address, "GET", target, &[("Accept-Encoding", accepted)]);
+        assert_eq!((response.header("content-encoding"), response.text().as_str()), (encoding, body));
+    }
+    let copy = send(server.address, "GET", "/app.wasm", &[("Accept-Encoding", "br")]);
+    assert_eq!(copy.header("content-type"), Some("application/wasm"));
+    assert_eq!((copy.header("vary"), copy.header("content-length")), (Some("Accept-Encoding"), Some("11")));
+    assert_eq!(get(server.address, "/app.wasm").header("vary"), Some("Accept-Encoding"));
+    assert_eq!(get(server.address, "/plain.js").header("vary"), None);
+    let part = [("Accept-Encoding", "br"), ("Range", "bytes=0-2")];
+    assert_eq!(send(server.address, "GET", "/app.wasm", &part).text(), "app");
+
+    let ignoring = TestServer::serving(&root);
+    let response = send(ignoring.address, "GET", "/app.wasm", &[("Accept-Encoding", "br")]);
+    assert_eq!(response.text(), "app.wasm");
 }

@@ -108,13 +108,13 @@ impl VirtualHost {
                 live_reload::send_page(file, StatusCode::OK, request.method()).await
             }
             Found::File(file) => {
-                let mut response = send_file(file, request).await?;
+                let mut response = self.send(file, request).await?;
                 if !response.status().is_client_error() {
                     response.headers_mut().insert(CACHE_CONTROL, self.site.cache_control().clone());
                 }
                 Ok(response)
             }
-            Found::Fallback(file) => send_file(file, request).await,
+            Found::Fallback(file) => self.send(file, request).await,
             Found::Listing(listing) => Ok(self.directory_listing(&listing)),
             Found::DirectoryWithoutSlash => Ok(redirect(StatusCode::MOVED_PERMANENTLY, &directory_url)),
             Found::Missing(Some(page)) if self.needs_script(&page) => {
@@ -122,6 +122,13 @@ impl VirtualHost {
             }
             Found::Missing(page) => missing(page, request.method()),
         }
+    }
+
+    async fn send<B>(&self, file: OpenFile, request: &Request<B>) -> io::Result<Response<Body>> {
+        let (site, headers) = (self.site.clone(), request.headers().clone());
+        let choose = move || site.prefer_precompressed(file, &headers);
+        let file = tokio::task::spawn_blocking(choose).await.map_err(io::Error::other)?;
+        send_file(file, request).await
     }
 
     fn needs_script(&self, file: &OpenFile) -> bool {

@@ -52,6 +52,8 @@ pub struct SiteOptions {
     pub directories: Directories,
     /// File inside the root that answers for paths that do not exist.
     pub fallback: Option<String>,
+    pub clean_urls: CleanUrls,
+    pub precompressed: Precompressed,
     /// Sent with files, but not with errors, redirects, listings or the fallback.
     pub cache_control: HeaderValue,
 }
@@ -62,6 +64,8 @@ impl Default for SiteOptions {
             hidden_files: HiddenFiles::Refuse,
             directories: Directories::IndexOnly,
             fallback: None,
+            clean_urls: CleanUrls::Off,
+            precompressed: Precompressed::Ignore,
             cache_control: HeaderValue::from_static("no-cache"),
         }
     }
@@ -86,6 +90,20 @@ pub enum HiddenFiles {
 pub enum Directories {
     IndexOnly,
     List,
+}
+
+/// Whether `/about` finds `about.html`.
+#[derive(Clone, Copy, PartialEq)]
+pub enum CleanUrls {
+    Off,
+    AddHtml,
+}
+
+/// What `app.js.br`, `app.js.zst` and `app.js.gz` mean for `app.js`.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Precompressed {
+    Ignore,
+    Prefer,
 }
 
 pub enum TlsMode {
