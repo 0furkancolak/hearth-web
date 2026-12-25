@@ -6,7 +6,9 @@ license = "MIT"
 repository = "https://github.com/0furkancolak/hearth-web"
 readme = "README.md"
 publish = false
-description = "Small static file server with TLS and opt-in ACME certificates"
+keywords = ["http", "server", "static", "tls", "acme"]
+categories = ["command-line-utilities", "web-programming::http-server"]
+description = "Small static file server with TLS, HTTP/2 and opt-in ACME certificates"
 
 [dependencies]
 async-compression = { version = "0.4", features = ["brotli", "gzip", "tokio", "zstd"] }
@@ -45,3 +47,6 @@ tempfile = "3"
 [profile.dev.package]
 argon2 = { opt-level = 3 }
 blake2 = { opt-level = 3 }
+
+[profile.release]
+strip = true

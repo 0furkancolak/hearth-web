@@ -33,6 +33,9 @@ make_app() {
     cp "$binary" "$contents/MacOS/$name"
 }
 
+# Keeps the name of the person who builds out of the program.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build"
+export CFLAGS="${CFLAGS:-} -ffile-prefix-map=$HOME=/build"
 cargo build --release --locked ${features[@]+"${features[@]}"}
 binary="${CARGO_TARGET_DIR:-target}/release/$name"
 
