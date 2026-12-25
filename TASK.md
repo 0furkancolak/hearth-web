@@ -15,6 +15,14 @@ Statik dosya sunar, TLS sertifikası alır (küçük Caddy).
 - `--fallback FILE` for single-page applications, a custom `404.html`, and `--cache-control VALUE`.
 - HTTP/2 only if it stays simple; otherwise explain the limit in the README.
 - Test certificate renewal against Pebble with a short-lived certificate.
+- A TOML settings file next to the command line options, with several sites chosen by host name, redirects, rewrites and extra headers.
+- A reverse proxy for path prefixes, including WebSocket.
+- HTTP/2 with limits on streams, open files, idle connections and stalled streams.
+- `--reload` for development, stored `.br`/`.zst`/`.gz` copies, zstd, clean URLs, `If-Match` and `If-Unmodified-Since`.
+- Basic authentication per path. Passwords are stored only as hashes, and running without TLS gives a warning.
+- Access log as JSON and to a file. Never log queries or credentials.
+- A directory page with size, date, sorting, search, icons and dark mode, without external resources.
+- `--open`, `--lan` with a QR code (the network is opened only on request), `check`, `completions`, and reading the settings again on SIGHUP.
 - New features keep to the root directory and hidden file rules above.
 
 ## Done
