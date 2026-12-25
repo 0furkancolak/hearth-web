@@ -242,7 +242,12 @@ impl Site {
             }
             // Resolved from the root like a request, which leaves out links that lead outside.
             if let Ok(metadata) = self.directory.metadata(request.relative().join(&name)) {
-                entries.push(Entry { name, is_directory: metadata.is_dir() });
+                entries.push(Entry {
+                    name,
+                    is_directory: metadata.is_dir(),
+                    length: metadata.len(),
+                    modified: metadata.modified().ok().map(|time| time.into_std()),
+                });
             }
             if entries.len() > MAX_LISTED {
                 break;
