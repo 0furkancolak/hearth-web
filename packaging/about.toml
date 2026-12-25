@@ -9,3 +9,16 @@ ignore-dev-dependencies = true
 
 [private]
 ignore = true
+
+# A template text would not name the owners of these crates. Their own files do.
+[chrono.clarify]
+license = "MIT"
+[[chrono.clarify.files]]
+path = "LICENSE.txt"
+checksum = "946c9835d8034d24404f8cfec5f4654cee5dad17e944afc3d06d742cf2882831"
+
+[rcgen.clarify]
+license = "MIT"
+[[rcgen.clarify.files]]
+path = "LICENSE"
+checksum = "debe6fed7ac143217c7f533759c54b14f18cd01d5fe195c51d83c2ae2d136cb4"
