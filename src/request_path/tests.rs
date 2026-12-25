@@ -54,10 +54,15 @@ fn recognises_hidden_names_in_any_position() {
         "/%2Egit",
         "/.well-known/.env",
         "/a/.well-known",
+        "/.ENV",
+        "/.GIT/config",
+        "/.WELL-KNOWN/x",
+        "/%E2%80%8C.env",
+        "/a/%EF%BB%BF%E2%80%8E.git/config",
     ] {
         assert!(RequestPath::parse(raw).unwrap().is_hidden(), "{raw}");
     }
-    for raw in ["/", "/a.b/c.txt", "/.well-known/security.txt"] {
+    for raw in ["/", "/a.b/c.txt", "/.well-known/security.txt", "/%E2%80%8Ca.b"] {
         assert!(!RequestPath::parse(raw).unwrap().is_hidden(), "{raw}");
     }
 }

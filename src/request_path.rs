@@ -25,6 +25,16 @@ pub struct InvalidPath;
 /// Reserved at the top level by RFC 8615 for files that are meant to be public.
 const WELL_KNOWN: &str = ".well-known";
 
+/// Characters that HFS+ skips when it compares names, so that `\u{200c}.env` opens `.env` there.
+/// APFS and the usual file systems of Linux do not skip any.
+fn is_skipped_by_hfs(character: char) -> bool {
+    matches!(character, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}')
+}
+
+fn starts_with_dot(name: &str) -> bool {
+    name.trim_start_matches(is_skipped_by_hfs).starts_with('.')
+}
+
 /// A decoded URL path that is known to contain only plain file names.
 #[derive(Clone, Debug)]
 pub struct RequestPath {
@@ -69,7 +79,7 @@ impl RequestPath {
     /// Whether any name starts with a dot, apart from a top-level `.well-known`.
     pub fn is_hidden(&self) -> bool {
         let public_prefix = usize::from(self.segments.first().is_some_and(|name| name == WELL_KNOWN));
-        self.segments.iter().skip(public_prefix).any(|name| name.starts_with('.'))
+        self.segments.iter().skip(public_prefix).any(|name| starts_with_dot(name))
     }
 
     pub fn is_root(&self) -> bool {
@@ -78,7 +88,7 @@ impl RequestPath {
 
     /// Whether an entry of this directory counts as hidden.
     pub fn is_hidden_child(&self, name: &str) -> bool {
-        name.starts_with('.') && !(self.is_root() && name == WELL_KNOWN)
+        starts_with_dot(name) && !(self.is_root() && name == WELL_KNOWN)
     }
 
     /// Decoded form for people to read. It must be escaped before it is put into HTML.
