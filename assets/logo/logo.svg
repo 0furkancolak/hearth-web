@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Fireplace opening -->
+  <path fill="#2b1d18" d="M192 880V464a320 320 0 0 1 640 0v416z"/>
+  <!-- Mortar, then nine equal stones cut out of the same arch, every other one lighter -->
+  <g fill="none" stroke-width="168">
+    <path stroke="#574b45" d="M192 864V464a320 320 0 0 1 640 0v400"/>
+    <path stroke="#9a8c82" stroke-dasharray="179.26 24" d="M192 864V464a320 320 0 0 1 640 0v400"/>
+    <path stroke="#b5a79b" stroke-dasharray="179.26 227.26" d="M192 864V464a320 320 0 0 1 640 0v400"/>
+  </g>
+  <!-- Hearth stone -->
+  <rect x="56" y="848" width="912" height="120" rx="28" fill="#877970"/>
+  <!-- Flame -->
+  <path fill="#f4581c" d="M530 300C550 420 700 480 700 660C700 772 616 848 512 848C408 848 324 772 324 660C324 580 366 530 396 470C416 510 432 530 456 540C446 440 470 360 530 300Z"/>
+  <path fill="#ffc53d" d="M526 540C534 610 606 640 606 726C606 796 566 848 512 848C458 848 418 800 418 736C418 690 440 664 456 630C468 650 478 660 492 664C488 616 500 572 526 540Z"/>
+</svg>

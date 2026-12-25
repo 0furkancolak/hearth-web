@@ -1,4 +1,8 @@
+<img src="assets/logo/logo.svg" alt="Taş ocakta yanan ateş" width="128">
+
 # hearth-web
+
+[English](README.en.md)
 
 Bir dizini HTTP veya HTTPS üzerinden sunan küçük bir komut satırı programı. Sertifikayı dosyadan okur ya da isterseniz ACME ile kendisi alır.
 
@@ -13,12 +17,29 @@ Bir dizini HTTP veya HTTPS üzerinden sunan küçük bir komut satırı program�
 - HTTP'den HTTPS'e yönlendirme
 - İsteğe bağlı ACME; varsayılan adres Let's Encrypt'in deneme (staging) ortamıdır
 
-## Çalıştırma
+## Kurulum
 
-Rust 1.88 veya üstü ve bir C derleyicisi gerekir (`aws-lc-rs` için). macOS'ta `xcode-select --install` yeterli olmalıdır.
+**Paketten:** [Releases](https://github.com/0furkancolak/hearth-web/releases) sayfasından sisteminize uygun paketi indirebilirsiniz. Mac için (Apple Silicon) `.zip`, Linux için (x86-64, glibc 2.35 veya üstü) `.tar.gz` vardır.
 
 ```console
-$ cargo install --path .
+$ tar xzf hearth-web-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+$ sudo install hearth-web-0.1.0-x86_64-unknown-linux-gnu/hearth-web /usr/local/bin/
+```
+
+Paket Apple tarafından onaylanmamışsa macOS programı ilk açılışta engeller. İndirdiğiniz dosyaya güveniyorsanız `xattr -d com.apple.quarantine hearth-web` ile engeli kaldırabilirsiniz.
+
+**Kaynaktan:** Rust 1.88 veya üstü ve bir C derleyicisi gerekir. macOS'ta `xcode-select --install` yeterli olmalıdır.
+
+```console
+$ git clone https://github.com/0furkancolak/hearth-web
+$ cargo install --locked --path hearth-web
+```
+
+`cargo install` programı `~/.cargo/bin` dizinine kurar; bu dizin `PATH` içinde olmalıdır.
+
+## Çalıştırma
+
+```console
 $ hearth-web site
 serving /home/ben/site on http://127.0.0.1:8080
 127.0.0.1 GET / 200
@@ -34,7 +55,7 @@ $ hearth-web site --open     # varsayılan tarayıcıda açar
 
 `--lan` verilmedikçe program yalnızca bu bilgisayardan erişilebilir. `--lan` ile ağdaki herkes siteyi görebilir.
 
-`cargo install` komutu `hearth-web`'i `~/.cargo/bin` dizinine kurar; bu dizin `PATH` içinde olmalıdır. `Ctrl-C` ile durdurabilirsiniz. Bütün seçenekleri `--help` gösterir.
+`Ctrl-C` ile durdurabilirsiniz. Bütün seçenekleri `--help` gösterir.
 
 ### Sertifika dosyasıyla HTTPS
 
@@ -233,3 +254,7 @@ $ PEBBLE=~/go/bin/pebble cargo test -- --ignored
 - Mutlak yollu sembolik bağlantılar, hedefi kök dizinin içinde olsa bile reddedilir. Göreli bağlantı kullanabilirsiniz.
 - Metin dosyalarının UTF-8 olduğu varsayılır. Adı UTF-8 olmayan dosyalar sunulmaz.
 - Boyutu ve değişiklik zamanı aynı kalan bir içerik değişikliğini `ETag` fark etmez.
+
+## Lisans
+
+[MIT](LICENSE). Kullanılan kütüphanelerin lisansları [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) dosyasındadır. Güvenlik sorunlarını [SECURITY.md](SECURITY.md) dosyasında anlatıldığı gibi bildirebilirsiniz. Değişiklikler [CHANGELOG.md](CHANGELOG.md) dosyasındadır.
