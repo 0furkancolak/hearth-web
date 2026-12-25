@@ -28,8 +28,12 @@ fn command(root: &Path, arguments: &[&str]) -> Command {
 
 impl ServerProcess {
     pub fn start(root: &Path, listen: &str, arguments: &[&str]) -> Self {
-        let mut child = command(root, arguments)
-            .args(["--listen", listen])
+        Self::start_with(&[&[root.to_str().unwrap(), "--listen", listen], arguments].concat())
+    }
+
+    pub fn start_with(arguments: &[&str]) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_hearth-web"))
+            .args(arguments)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()

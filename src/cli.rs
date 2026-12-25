@@ -1,12 +1,16 @@
-use std::{net::SocketAddr, path::PathBuf};
+use std::{
+    net::SocketAddr,
+    num::NonZeroU16,
+    path::{Path, PathBuf},
+};
 
-use anyhow::{Context, ensure};
-use clap::{Parser, value_parser};
+use clap::Parser;
 use hyper::header::HeaderValue;
-use rustls_acme::acme::{LETS_ENCRYPT_PRODUCTION_DIRECTORY, LETS_ENCRYPT_STAGING_DIRECTORY};
-use tokio_rustls::rustls::pki_types::DnsName;
 
-use crate::config::{AcmeOptions, Config, Directories, HiddenFiles, SiteOptions, Timeouts, TlsMode};
+use crate::{
+    config::Config,
+    settings::{AcmeSettings, CertificateSettings, Settings, SiteSettings},
+};
 
 /// Serve a directory over HTTP or HTTPS.
 #[derive(Parser)]
@@ -16,13 +20,17 @@ pub struct Args {
     #[arg(default_value = ".")]
     root: PathBuf,
 
+    /// Read everything from a TOML file instead of the options below
+    #[arg(long, value_name = "FILE", exclusive = true)]
+    config: Option<PathBuf>,
+
     /// Address and port to listen on
     #[arg(long, value_name = "IP:PORT", default_value = "127.0.0.1:8080", value_parser = parse_listen_address)]
     listen: SocketAddr,
 
     /// Connections served at the same time per listening address; further clients wait
-    #[arg(long, value_name = "COUNT", default_value = "100", value_parser = value_parser!(u16).range(1..))]
-    max_connections: u16,
+    #[arg(long, value_name = "COUNT", default_value = "100")]
+    max_connections: NonZeroU16,
 
     /// Also serve files and directories whose name starts with a dot, such as .env and .git
     #[arg(long)]
@@ -79,72 +87,42 @@ pub struct Args {
 
 impl Args {
     pub fn into_config(self) -> anyhow::Result<Config> {
-        let tls = self.tls_mode()?;
-        ensure!(
-            self.redirect_http.is_none() || !matches!(tls, TlsMode::Off),
-            "--redirect-http needs --cert and --key or --acme-domain"
-        );
-        Ok(Config {
-            site: self.site_options(),
-            root: self.root,
+        match &self.config {
+            Some(file) => Settings::read(file),
+            None => self.into_settings().into_config(Path::new("")),
+        }
+    }
+
+    fn into_settings(self) -> Settings {
+        let certificates = self.cert.zip(self.key).map(|(cert, key)| CertificateSettings { cert, key });
+        let acme = self.acme_cache.map(|cache| AcmeSettings {
+            domains: self.acme_domain,
+            cache,
+            email: self.acme_email,
+            production: self.acme_production,
+            directory: self.acme_directory,
+            ca: self.acme_ca,
+        });
+        let site = SiteSettings {
+            serve_hidden: self.serve_hidden,
+            list: self.list,
+            fallback: self.fallback,
+            cache_control: self.cache_control,
+            ..SiteSettings::new(self.root)
+        };
+        Settings {
             listen: self.listen,
             max_connections: self.max_connections,
             redirect_http: self.redirect_http,
-            timeouts: Timeouts::default(),
-            tls,
-        })
-    }
-
-    fn site_options(&self) -> SiteOptions {
-        SiteOptions {
-            hidden_files: if self.serve_hidden { HiddenFiles::Serve } else { HiddenFiles::Refuse },
-            directories: if self.list { Directories::List } else { Directories::IndexOnly },
-            fallback: self.fallback.clone(),
-            cache_control: self.cache_control.clone(),
+            certificates: certificates.into_iter().collect(),
+            acme,
+            sites: vec![site],
         }
-    }
-
-    fn tls_mode(&self) -> anyhow::Result<TlsMode> {
-        if let (Some(cert), Some(key)) = (self.cert.clone(), self.key.clone()) {
-            return Ok(TlsMode::Files { cert, key });
-        }
-        if self.acme_domain.is_empty() {
-            return Ok(TlsMode::Off);
-        }
-        self.acme_options().map(TlsMode::Acme)
-    }
-
-    fn acme_options(&self) -> anyhow::Result<AcmeOptions> {
-        for domain in &self.acme_domain {
-            validate_domain(domain)?;
-        }
-        let directory_url = match &self.acme_directory {
-            Some(url) => url.clone(),
-            None if self.acme_production => LETS_ENCRYPT_PRODUCTION_DIRECTORY.to_owned(),
-            None => LETS_ENCRYPT_STAGING_DIRECTORY.to_owned(),
-        };
-        ensure!(directory_url.starts_with("https://"), "--acme-directory must be an https:// URL");
-        Ok(AcmeOptions {
-            domains: self.acme_domain.clone(),
-            email: self.acme_email.clone(),
-            cache: self.acme_cache.clone().context("--acme-cache is required with --acme-domain")?,
-            directory_url,
-            directory_ca: self.acme_ca.clone(),
-        })
     }
 }
 
 fn parse_listen_address(text: &str) -> Result<SocketAddr, &'static str> {
     text.parse().map_err(|_| "expected IP:PORT, for example 127.0.0.1:8080")
-}
-
-fn validate_domain(domain: &str) -> anyhow::Result<()> {
-    ensure!(
-        !domain.starts_with('*'),
-        "wildcard domain {domain:?} needs a DNS challenge, which is not supported"
-    );
-    DnsName::try_from(domain).with_context(|| format!("invalid domain {domain:?}"))?;
-    Ok(())
 }
 
 #[cfg(test)]

@@ -1,0 +1,92 @@
+use std::{collections::HashSet, path::Path, sync::Arc};
+
+use anyhow::ensure;
+use hyper::{
+    Request, Response, StatusCode,
+    header::{CACHE_CONTROL, HOST, HeaderValue, X_CONTENT_TYPE_OPTIONS},
+    http::uri::Authority,
+};
+
+use crate::{
+    body::Body, config::SiteConfig, redirect::HttpsRedirect, respond::plain, site::Site,
+    virtual_host::VirtualHost,
+};
+
+/// What a listening address offers.
+#[derive(Clone)]
+pub enum Service {
+    Sites(Arc<Router>),
+    HttpsRedirect(Arc<HttpsRedirect>),
+}
+
+impl Service {
+    /// Answers one request. Failures become status codes, so this never returns an error.
+    pub async fn respond<B>(&self, request: &Request<B>, is_secure: bool) -> Response<Body> {
+        let mut response = match self {
+            Self::Sites(router) => router.respond(request, is_secure).await,
+            Self::HttpsRedirect(redirect) => redirect.respond(request),
+        };
+        let headers = response.headers_mut();
+        // Without this, browsers guess a lifetime from Last-Modified and keep showing old files. It also
+        // covers redirects, which would otherwise be remembered after a directory becomes a file.
+        headers.entry(CACHE_CONTROL).or_insert(HeaderValue::from_static("no-cache"));
+        headers.entry(X_CONTENT_TYPE_OPTIONS).or_insert(HeaderValue::from_static("nosniff"));
+        response
+    }
+}
+
+/// Chooses the site by the requested host name.
+pub struct Router {
+    hosts: Vec<VirtualHost>,
+}
+
+impl Router {
+    pub fn open(sites: Vec<SiteConfig>) -> anyhow::Result<Self> {
+        ensure_distinct_hosts(&sites)?;
+        Ok(Self { hosts: sites.into_iter().map(VirtualHost::open).collect::<Result<_, _>>()? })
+    }
+
+    pub fn sites(&self) -> impl Iterator<Item = &Site> {
+        self.hosts.iter().map(|host| host.site.as_ref())
+    }
+
+    /// Refuses a file with a private key that any site would offer for download.
+    pub fn ensure_outside(&self, secret: &Path) -> anyhow::Result<()> {
+        self.sites().try_for_each(|site| site.ensure_outside(secret))
+    }
+
+    async fn respond<B>(&self, request: &Request<B>, is_secure: bool) -> Response<Body> {
+        let authority = requested_authority(request);
+        match self.find(authority.as_ref().map(Authority::host)) {
+            Some(host) => host.respond(request, is_secure).await,
+            None => plain(StatusCode::MISDIRECTED_REQUEST),
+        }
+    }
+
+    fn find(&self, name: Option<&str>) -> Option<&VirtualHost> {
+        let name = name.map(|name| name.trim_end_matches('.'));
+        let claims = |host: &&VirtualHost| {
+            host.hosts.iter().any(|claimed| name.is_some_and(|name| claimed.eq_ignore_ascii_case(name)))
+        };
+        let catch_all = || self.hosts.iter().find(|host| host.hosts.is_empty());
+        self.hosts.iter().find(claims).or_else(catch_all)
+    }
+}
+
+fn ensure_distinct_hosts(sites: &[SiteConfig]) -> anyhow::Result<()> {
+    let mut claimed = HashSet::new();
+    for host in sites.iter().flat_map(|site| &site.hosts) {
+        ensure!(claimed.insert(host.to_ascii_lowercase()), "two sites claim the host {host:?}");
+    }
+    let catch_alls = sites.iter().filter(|site| site.hosts.is_empty()).count();
+    ensure!(catch_alls <= 1, "only one site may leave out its hosts");
+    Ok(())
+}
+
+/// An absolute request target takes precedence over the `Host` header.
+pub fn requested_authority<B>(request: &Request<B>) -> Option<Authority> {
+    if let Some(authority) = request.uri().authority() {
+        return Some(authority.clone());
+    }
+    request.headers().get(HOST)?.to_str().ok()?.parse().ok()
+}

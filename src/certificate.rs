@@ -13,6 +13,7 @@ use tokio_rustls::rustls::{
 };
 
 use crate::{
+    config::CertificateFiles,
     log,
     tls::{crypto_provider, read_certificates},
 };
@@ -23,41 +24,22 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(2);
 
 /// A certificate that follows its files on disk.
 #[derive(Debug)]
-pub struct FileCertificate {
+struct FileCertificate {
     cert: PathBuf,
     key: PathBuf,
     current: RwLock<Arc<CertifiedKey>>,
 }
 
 impl FileCertificate {
-    pub fn load(cert: PathBuf, key: PathBuf) -> anyhow::Result<Self> {
+    fn load(cert: PathBuf, key: PathBuf) -> anyhow::Result<Self> {
         let current = RwLock::new(Arc::new(read_pair(&cert, &key)?));
         Ok(Self { cert, key, current })
     }
 
-    pub fn covers(&self, host: &ServerName) -> bool {
+    fn covers(&self, host: &ServerName) -> bool {
         let current = self.current();
         let certificate = current.end_entity_cert().and_then(ParsedCertificate::try_from);
         certificate.is_ok_and(|certificate| verify_server_name(&certificate, host).is_ok())
-    }
-
-    /// Follows the files for as long as it is polled.
-    pub async fn watch(self: Arc<Self>) {
-        let mut last_problem = String::new();
-        loop {
-            tokio::time::sleep(CHECK_INTERVAL).await;
-            let certificate = self.clone();
-            let outcome = tokio::task::spawn_blocking(move || certificate.reload()).await;
-            let problem = match outcome {
-                Ok(Err(error)) => format!("{error:#}"),
-                _ => String::new(),
-            };
-            // A lasting problem is reported once rather than at every check.
-            if !problem.is_empty() && problem != last_problem {
-                log::error(format_args!("{problem}; keeping the current certificate"));
-            }
-            last_problem = problem;
-        }
     }
 
     fn reload(&self) -> anyhow::Result<()> {
@@ -74,9 +56,51 @@ impl FileCertificate {
     }
 }
 
-impl ResolvesServerCert for FileCertificate {
-    fn resolve(&self, _: ClientHello) -> Option<Arc<CertifiedKey>> {
-        Some(self.current())
+/// All configured certificates; at least one.
+#[derive(Debug)]
+pub struct CertificateStore {
+    certificates: Vec<FileCertificate>,
+}
+
+impl CertificateStore {
+    pub fn load(files: Vec<CertificateFiles>) -> anyhow::Result<Self> {
+        let load = |files: CertificateFiles| FileCertificate::load(files.cert, files.key);
+        Ok(Self { certificates: files.into_iter().map(load).collect::<Result<_, _>>()? })
+    }
+
+    pub fn covers(&self, host: &ServerName) -> bool {
+        self.certificates.iter().any(|certificate| certificate.covers(host))
+    }
+
+    /// Follows the files for as long as it is polled.
+    pub async fn watch(self: Arc<Self>) {
+        let mut last_problems = Vec::new();
+        loop {
+            tokio::time::sleep(CHECK_INTERVAL).await;
+            let store = self.clone();
+            let Ok(problems) = tokio::task::spawn_blocking(move || store.reload()).await else {
+                continue;
+            };
+            // A lasting problem is reported once rather than at every check.
+            for problem in problems.iter().filter(|problem| !last_problems.contains(*problem)) {
+                log::error(format_args!("{problem}; keeping the current certificate"));
+            }
+            last_problems = problems;
+        }
+    }
+
+    fn reload(&self) -> Vec<String> {
+        let outcomes = self.certificates.iter().map(FileCertificate::reload);
+        outcomes.filter_map(Result::err).map(|error| format!("{error:#}")).collect()
+    }
+}
+
+impl ResolvesServerCert for CertificateStore {
+    fn resolve(&self, hello: ClientHello) -> Option<Arc<CertifiedKey>> {
+        let name = hello.server_name().and_then(|name| ServerName::try_from(name).ok());
+        let covering =
+            name.and_then(|name| self.certificates.iter().find(|certificate| certificate.covers(&name)));
+        covering.or(self.certificates.first()).map(FileCertificate::current)
     }
 }
 

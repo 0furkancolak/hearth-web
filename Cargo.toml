@@ -20,10 +20,12 @@ libc = "0.2"
 mime_guess = "2"
 percent-encoding = "2"
 rustls-acme = { version = "0.16", default-features = false, features = ["aws-lc-rs", "tls12", "webpki-roots"] }
+serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-io-timeout = "1"
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "tls12"] }
 tokio-util = { version = "0.7", features = ["io"] }
+toml = "1"
 
 [dev-dependencies]
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }

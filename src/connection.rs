@@ -12,7 +12,7 @@ use tokio_io_timeout::TimeoutStream;
 use tokio_rustls::{TlsAcceptor, server::TlsStream};
 use tokio_util::sync::CancellationToken;
 
-use crate::{body::Body, config::Timeouts, log, respond::Service};
+use crate::{body::Body, config::Timeouts, log, router::Service};
 
 /// Bounds the size of a request head; hyper answers 431 beyond it.
 const MAX_REQUEST_HEAD: usize = 16 * 1024;
@@ -80,7 +80,7 @@ impl ConnectionHandler {
         request: Request<Incoming>,
         peer: SocketAddr,
     ) -> Result<Response<Body>, Infallible> {
-        let response = self.service.respond(&request).await;
+        let response = self.service.respond(&request, self.tls.is_some()).await;
         // The query is left out because it may carry tokens.
         let (method, path, status) = (request.method(), request.uri().path(), response.status().as_u16());
         log::info(format_args!("{} {method} {path} {status}", peer.ip()));

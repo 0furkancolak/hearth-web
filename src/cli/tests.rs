@@ -27,7 +27,8 @@ fn defaults_to_plain_http_on_loopback() {
 
 #[test]
 fn hidden_files_are_served_only_on_request() {
-    let hidden_files = |arguments| parse(arguments).unwrap().into_config().unwrap().site.hidden_files;
+    let hidden_files =
+        |arguments| parse(arguments).unwrap().into_config().unwrap().sites[0].files.hidden_files;
     assert!(hidden_files(&[]) == HiddenFiles::Refuse);
     assert!(hidden_files(&["--serve-hidden"]) == HiddenFiles::Serve);
 }
@@ -40,12 +41,14 @@ fn acme_uses_staging_unless_production_is_requested() {
 
 #[test]
 fn rejects_incomplete_or_conflicting_options() {
-    let rejected: [&[&str]; 8] = [
+    let rejected: [&[&str]; 10] = [
         &["--cert", "c.pem"],
         &["--key", "k.pem"],
         &["--acme-domain", "example.test"],
         &["--acme-production"],
         &["--acme-email", "a@example.test"],
+        &["--config", "a.toml", "--list"],
+        &["--config", "a.toml", "site"],
         &["--max-connections", "0"],
         &["--max-connections", "18446744073709551615"],
         &["--cert", "c", "--key", "k", "--acme-domain", "example.test", "--acme-cache", "cache"],

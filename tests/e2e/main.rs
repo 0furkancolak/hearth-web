@@ -10,4 +10,5 @@ mod pages;
 mod process;
 mod redirect;
 mod server;
+mod settings;
 mod tls;

@@ -145,7 +145,7 @@ impl Pebble {
     /// The root that signs the issued certificates, which Pebble creates anew at every start.
     fn issuing_root(&self, fixture: &Fixture) -> String {
         let trusted = fs::read_to_string(fixture.path("ca.pem")).unwrap();
-        get_over_tls(self.management, "/roots/0", &trusted).text()
+        get_over_tls(self.management, "localhost", "/roots/0", &trusted).text()
     }
 
     fn url(&self) -> String {
@@ -206,17 +206,17 @@ fn obtains_and_reuses_a_certificate_from_pebble() {
 
     let mut server = fixture.start(listen, &pebble.url());
     wait_for_log(&mut server, "acme: certificate saved");
-    assert_eq!(get_over_tls(server.address, "/", &root).body, b"secure");
+    assert_eq!(get_over_tls(server.address, "localhost", "/", &root).body, b"secure");
     server.signal(libc::SIGTERM);
     assert!(server.wait().success());
 
     let mut restarted = fixture.start(listen, &pebble.url());
     wait_for_log(&mut restarted, "acme: using cached certificate");
-    assert_eq!(get_over_tls(restarted.address, "/", &root).body, b"secure");
+    assert_eq!(get_over_tls(restarted.address, "localhost", "/", &root).body, b"secure");
 }
 
 fn served_certificate(address: SocketAddr, root: &str) -> Vec<u8> {
-    let mut stream = open_tls(address, root);
+    let mut stream = open_tls(address, "localhost", root);
     stream.conn.complete_io(&mut stream.sock).unwrap();
     stream.conn.peer_certificates().unwrap()[0].to_vec()
 }
@@ -236,5 +236,5 @@ fn renews_a_short_lived_certificate_without_a_restart() {
     wait_for_log(&mut server, "acme: new certificate in use");
     let renewed = served_certificate(server.address, &root);
     assert!(first != renewed);
-    assert_eq!(get_over_tls(server.address, "/", &root).body, b"secure");
+    assert_eq!(get_over_tls(server.address, "localhost", "/", &root).body, b"secure");
 }

@@ -8,19 +8,18 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     acme,
-    certificate::FileCertificate,
+    certificate::CertificateStore,
     config::{Config, TlsMode},
     connection::ConnectionHandler,
     endpoint::{Endpoint, listen},
     log,
     redirect::{HttpsRedirect, OwnHosts},
-    respond::Service,
-    site::Site,
+    router::{Router, Service},
     tls,
 };
 
 pub struct Server {
-    site: Arc<Site>,
+    router: Arc<Router>,
     main: Endpoint,
     redirect: Option<Endpoint>,
     certificate_upkeep: Option<BoxFuture<'static, ()>>,
@@ -37,8 +36,8 @@ struct TlsSetup {
 impl Server {
     /// Checks the whole configuration and starts listening, without accepting anyone yet.
     pub async fn bind(config: Config) -> anyhow::Result<Self> {
-        let site = Arc::new(Site::open(&config.root, config.site)?);
-        let tls = prepare_tls(&site, config.tls)?;
+        let router = Arc::new(Router::open(config.sites)?);
+        let tls = prepare_tls(&router, config.tls)?;
         let timeouts = Arc::new(config.timeouts);
         let endpoint = |listener, tls, service| Endpoint {
             listener,
@@ -48,11 +47,11 @@ impl Server {
 
         let listener = listen(config.listen).await?;
         let https_port = listener.local_addr()?.port();
-        let files = Service::Files(site.clone());
+        let files = Service::Sites(router.clone());
         let Some(tls) = tls else {
             anyhow::ensure!(config.redirect_http.is_none(), "redirecting to HTTPS needs a certificate");
             return Ok(Self {
-                site,
+                router,
                 main: endpoint(listener, None, files),
                 redirect: None,
                 certificate_upkeep: None,
@@ -67,7 +66,7 @@ impl Server {
         };
         let acceptor = TlsAcceptor::from(Arc::new(tls.config));
         let main = endpoint(listener, Some(acceptor), files);
-        Ok(Self { site, main, redirect, certificate_upkeep: Some(tls.upkeep) })
+        Ok(Self { router, main, redirect, certificate_upkeep: Some(tls.upkeep) })
     }
 
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
@@ -90,7 +89,9 @@ impl Server {
     fn announce(&self) {
         let scheme = if self.main.handler.tls.is_some() { "https" } else { "http" };
         if let Ok(address) = self.main.local_addr() {
-            log::info(format_args!("serving {} on {scheme}://{address}", self.site.root().display()));
+            for site in self.router.sites() {
+                log::info(format_args!("serving {} on {scheme}://{address}", site.root().display()));
+            }
         }
         if let Some(Ok(address)) = self.redirect.as_ref().map(Endpoint::local_addr) {
             log::info(format_args!("redirecting http://{address} to https"));
@@ -98,22 +99,24 @@ impl Server {
     }
 }
 
-fn prepare_tls(site: &Site, mode: TlsMode) -> anyhow::Result<Option<TlsSetup>> {
+fn prepare_tls(router: &Router, mode: TlsMode) -> anyhow::Result<Option<TlsSetup>> {
     match mode {
         TlsMode::Off => Ok(None),
-        TlsMode::Files { cert, key } => {
-            // A certificate file may also contain the private key.
-            site.ensure_outside(&cert)?;
-            site.ensure_outside(&key)?;
-            let certificate = Arc::new(FileCertificate::load(cert, key)?);
+        TlsMode::Files(files) => {
+            for pair in &files {
+                // A certificate file may also contain the private key.
+                router.ensure_outside(&pair.cert)?;
+                router.ensure_outside(&pair.key)?;
+            }
+            let store = Arc::new(CertificateStore::load(files)?);
             Ok(Some(TlsSetup {
-                config: tls::server_config(certificate.clone())?,
-                hosts: OwnHosts::Certificate(certificate.clone()),
-                upkeep: certificate.watch().boxed(),
+                config: tls::server_config(store.clone())?,
+                hosts: OwnHosts::Certificates(store.clone()),
+                upkeep: store.watch().boxed(),
             }))
         }
         TlsMode::Acme(options) => {
-            site.ensure_outside(&options.cache)?;
+            router.ensure_outside(&options.cache)?;
             let (state, config) = acme::prepare(&options)?;
             acme::create_cache_directory(&options.cache).context("cannot prepare ACME")?;
             let hosts = OwnHosts::Domains(options.domains);

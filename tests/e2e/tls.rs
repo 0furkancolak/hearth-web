@@ -8,7 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use hearth_web::{config::TlsMode, server::Server};
+use hearth_web::{
+    config::{CertificateFiles, TlsMode},
+    server::Server,
+};
 use rcgen::{CertifiedKey, generate_simple_self_signed};
 use tempfile::TempDir;
 use tokio_rustls::rustls::{
@@ -31,9 +34,12 @@ pub struct Fixture {
 
 impl Fixture {
     pub fn new() -> Self {
+        Self::for_host("localhost")
+    }
+
+    pub fn for_host(host: &str) -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let CertifiedKey { cert, signing_key } =
-            generate_simple_self_signed(["localhost".to_owned()]).unwrap();
+        let CertifiedKey { cert, signing_key } = generate_simple_self_signed([host.to_owned()]).unwrap();
         let fixture = Self { directory, certificate: cert.pem() };
         fs::create_dir(fixture.path("site")).unwrap();
         fs::write(fixture.path("site/index.html"), "secure").unwrap();
@@ -48,18 +54,18 @@ impl Fixture {
 
     fn config(&self, cert: &str, key: &str) -> hearth_web::config::Config {
         let mut config = config(&self.path("site"));
-        config.tls = TlsMode::Files { cert: self.path(cert), key: self.path(key) };
+        config.tls = TlsMode::Files(vec![CertificateFiles { cert: self.path(cert), key: self.path(key) }]);
         config
     }
 }
 
-pub fn get_over_tls(address: SocketAddr, target: &str, trusted_pem: &str) -> Response {
-    exchange(&mut open_tls(address, trusted_pem), &request_text("GET", target, &[]))
+pub fn get_over_tls(address: SocketAddr, host: &str, target: &str, trusted_pem: &str) -> Response {
+    exchange(&mut open_tls(address, host, trusted_pem), &request_text("GET", target, &[]))
 }
 
 pub type ClientStream = StreamOwned<ClientConnection, TcpStream>;
 
-pub fn open_tls(address: SocketAddr, trusted_pem: &str) -> ClientStream {
+pub fn open_tls(address: SocketAddr, host: &str, trusted_pem: &str) -> ClientStream {
     let mut roots = RootCertStore::empty();
     roots.add(CertificateDer::from_pem_slice(trusted_pem.as_bytes()).unwrap()).unwrap();
     let config = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
@@ -67,7 +73,7 @@ pub fn open_tls(address: SocketAddr, trusted_pem: &str) -> ClientStream {
         .unwrap()
         .with_root_certificates(roots)
         .with_no_client_auth();
-    let session = ClientConnection::new(Arc::new(config), "localhost".try_into().unwrap()).unwrap();
+    let session = ClientConnection::new(Arc::new(config), host.to_owned().try_into().unwrap()).unwrap();
     StreamOwned::new(session, connect(address))
 }
 
@@ -75,7 +81,7 @@ pub fn open_tls(address: SocketAddr, trusted_pem: &str) -> ClientStream {
 fn serves_https_from_certificate_files() {
     let fixture = Fixture::new();
     let server = TestServer::start(fixture.config("cert.pem", "key.pem"));
-    let response = get_over_tls(server.address, "/", &fixture.certificate);
+    let response = get_over_tls(server.address, "localhost", "/", &fixture.certificate);
     assert_eq!((response.status, response.body.as_slice()), (200, b"secure".as_slice()));
 }
 
@@ -89,7 +95,7 @@ fn failed_and_silent_handshakes_do_not_block_others() {
     let _silent = connect(server.address);
     let mut plain = connect(server.address);
     plain.write_all(request_text("GET", "/", &[]).as_bytes()).unwrap();
-    assert_eq!(get_over_tls(server.address, "/", &fixture.certificate).status, 200);
+    assert_eq!(get_over_tls(server.address, "localhost", "/", &fixture.certificate).status, 200);
 }
 
 #[test]
@@ -118,7 +124,7 @@ fn unusable_certificate_files_stop_the_start() {
 
 /// Whether a new connection gets exactly this certificate.
 fn presents(address: SocketAddr, certificate: &str) -> bool {
-    let mut stream = open_tls(address, certificate);
+    let mut stream = open_tls(address, "localhost", certificate);
     stream.write_all(request_text("GET", "/", &[]).as_bytes()).is_ok()
 }
 

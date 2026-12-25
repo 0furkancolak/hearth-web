@@ -6,7 +6,7 @@ use std::{
 };
 
 use hearth_web::{
-    config::{Config, SiteOptions, Timeouts, TlsMode},
+    config::{Config, SiteConfig, Timeouts, TlsMode},
     server::Server,
 };
 use tokio_util::sync::CancellationToken;
@@ -20,10 +20,9 @@ pub struct TestServer {
 
 pub fn config(root: &Path) -> Config {
     Config {
-        root: root.to_owned(),
+        sites: vec![SiteConfig::new(root.to_owned())],
         listen: "127.0.0.1:0".parse().unwrap(),
         tls: TlsMode::Off,
-        site: SiteOptions::default(),
         redirect_http: None,
         max_connections: 100,
         timeouts: Timeouts::default(),

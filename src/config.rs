@@ -2,16 +2,42 @@ use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
 use hyper::header::HeaderValue;
 
+use crate::rules::{HeaderRule, RedirectRule, RewriteRule};
+
 pub struct Config {
-    pub root: PathBuf,
     pub listen: SocketAddr,
-    pub site: SiteOptions,
+    /// Chosen by host name.
+    pub sites: Vec<SiteConfig>,
     pub tls: TlsMode,
     /// Plain HTTP address whose visitors are sent to HTTPS; needs a certificate.
     pub redirect_http: Option<SocketAddr>,
     /// Applies to each listening address on its own.
     pub max_connections: u16,
     pub timeouts: Timeouts,
+}
+
+pub struct SiteConfig {
+    /// Empty for the site that answers for every name no other site claims.
+    pub hosts: Vec<String>,
+    pub root: PathBuf,
+    pub files: SiteOptions,
+    pub redirects: Vec<RedirectRule>,
+    pub rewrites: Vec<RewriteRule>,
+    pub headers: Vec<HeaderRule>,
+}
+
+impl SiteConfig {
+    /// A site for every host name with default options.
+    pub fn new(root: PathBuf) -> Self {
+        Self {
+            hosts: Vec::new(),
+            root,
+            files: SiteOptions::default(),
+            redirects: Vec::new(),
+            rewrites: Vec::new(),
+            headers: Vec::new(),
+        }
+    }
 }
 
 pub struct SiteOptions {
@@ -50,8 +76,14 @@ pub enum Directories {
 
 pub enum TlsMode {
     Off,
-    Files { cert: PathBuf, key: PathBuf },
+    /// The first certificate that covers the requested name is used, or else the first one.
+    Files(Vec<CertificateFiles>),
     Acme(AcmeOptions),
+}
+
+pub struct CertificateFiles {
+    pub cert: PathBuf,
+    pub key: PathBuf,
 }
 
 pub struct AcmeOptions {

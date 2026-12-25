@@ -11,7 +11,7 @@ pub struct InvalidPath;
 const WELL_KNOWN: &str = ".well-known";
 
 /// A decoded URL path that is known to contain only plain file names.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct RequestPath {
     segments: Vec<String>,
     has_trailing_slash: bool,
@@ -35,6 +35,16 @@ impl RequestPath {
     pub fn from_file_name(name: &str) -> Result<Self, InvalidPath> {
         let encoded: Vec<_> = name.split('/').map(escape_segment).collect();
         Self::parse(&format!("/{}", encoded.join("/")))
+    }
+
+    /// Joins names taken from paths that were parsed before.
+    pub fn from_segments(segments: Vec<String>, has_trailing_slash: bool) -> Self {
+        let has_trailing_slash = has_trailing_slash || segments.is_empty();
+        Self { segments, has_trailing_slash }
+    }
+
+    pub fn segments(&self) -> &[String] {
+        &self.segments
     }
 
     pub fn has_trailing_slash(&self) -> bool {
