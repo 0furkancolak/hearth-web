@@ -1,0 +1,18 @@
+:root { color-scheme: light dark; --line: #8884; --quiet: #8888; }
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
+h1 { font-size: 1.4rem; overflow-wrap: anywhere; }
+input { font: inherit; width: 100%; box-sizing: border-box; padding: .4rem .6rem; margin-bottom: 1rem;
+  border: 1px solid var(--quiet); border-radius: .4rem; background: transparent; color: inherit; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: .35rem .5rem; text-align: left; border-bottom: 1px solid var(--line); }
+tbody tr:hover { background: var(--line); }
+td.name { width: 100%; overflow-wrap: anywhere; }
+td.size, td.time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.size { text-align: right; }
+a { text-decoration: none; }
+a:hover { text-decoration: underline; }
+th button { all: unset; cursor: pointer; font-weight: bold; }
+th button:focus-visible { outline: 2px solid; }
+th[aria-sort=ascending] button::after { content: " \2191"; }
+th[aria-sort=descending] button::after { content: " \2193"; }
+@media (max-width: 40rem) { .time { display: none; } }
