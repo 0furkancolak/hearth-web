@@ -1,5 +1,6 @@
 use std::{
     fs::File,
+    hash::{DefaultHasher, Hash, Hasher},
     io::{self, ErrorKind},
     path::{Path, PathBuf},
 };
@@ -7,7 +8,7 @@ use std::{
 use anyhow::{Context, ensure};
 use cap_std::{
     ambient_authority,
-    fs::{Dir, OpenOptions, OpenOptionsExt},
+    fs::{Dir, DirEntry, Metadata, OpenOptions, OpenOptionsExt},
 };
 
 use hyper::header::HeaderValue;
@@ -23,6 +24,8 @@ const INDEX_FILE: &str = "index.html";
 const NOT_FOUND_FILE: &str = "404.html";
 /// Bounds the work and memory one listing can take.
 const MAX_LISTED: usize = 10_000;
+/// Bounds the work of one scan for changes.
+const MAX_WATCHED: usize = 50_000;
 
 /// The served directory. `Dir` resolves every path, including symlinks, beneath
 /// its own handle, so a swapped symlink cannot escape between a check and an open.
@@ -157,6 +160,42 @@ impl Site {
         Ok(Listing { title: request.display(), is_root: request.is_root(), entries, is_shortened })
     }
 
+    /// Changes when a servable file is added, removed or modified.
+    pub fn fingerprint(&self) -> u64 {
+        let mut fingerprint: u64 = 0;
+        let mut remaining = MAX_WATCHED;
+        let mut directories = vec![RequestPath::from_segments(Vec::new(), true)];
+        while let Some(directory) = directories.pop() {
+            // Directories may vanish or be unreadable, which only means there is nothing to watch.
+            let Ok(entries) = self.directory.read_dir(directory.relative()) else {
+                continue;
+            };
+            for entry in entries.flatten().take(remaining) {
+                remaining -= 1;
+                let Some(path) = self.visible_child(&directory, &entry) else {
+                    continue;
+                };
+                // Links to directories are not followed because they can form circles.
+                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    directories.push(path);
+                } else if let Ok(metadata) = self.directory.metadata(path.relative()) {
+                    // A sum does not depend on the order in which the system lists the entries.
+                    fingerprint = fingerprint.wrapping_add(hash_file(&path, &metadata));
+                }
+            }
+        }
+        fingerprint
+    }
+
+    fn visible_child(&self, directory: &RequestPath, entry: &DirEntry) -> Option<RequestPath> {
+        let name = entry.file_name().into_string().ok()?;
+        let is_refused = self.hidden_files == HiddenFiles::Refuse && directory.is_hidden_child(&name);
+        (!is_refused).then(|| {
+            let segments = [directory.segments(), &[name]].concat();
+            RequestPath::from_segments(segments, false)
+        })
+    }
+
     fn fall_back(&self) -> Found {
         match self.fallback.as_ref().map(|path| self.open_file(&path.relative())) {
             Some(Ok(file)) => Found::Fallback(file),
@@ -194,6 +233,16 @@ impl Site {
         }
         Ok(file)
     }
+}
+
+fn hash_file(path: &RequestPath, metadata: &Metadata) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    path.segments().hash(&mut hasher);
+    metadata.len().hash(&mut hasher);
+    if let Ok(modified) = metadata.modified() {
+        modified.into_std().hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 fn is_missing(error: &io::Error) -> bool {

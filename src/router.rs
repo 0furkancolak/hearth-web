@@ -64,6 +64,11 @@ impl Router {
         self.hosts.iter().map(|host| host.site.as_ref())
     }
 
+    /// Ends responses that would otherwise last as long as the visitor wants.
+    pub fn end_streams(&self) {
+        self.hosts.iter().for_each(VirtualHost::end_streams);
+    }
+
     /// Refuses a file with a private key that any site would offer for download.
     pub fn ensure_outside(&self, secret: &Path) -> anyhow::Result<()> {
         self.sites().try_for_each(|site| site.ensure_outside(secret))

@@ -8,8 +8,9 @@ use hyper::{
 
 use crate::{
     body::{self, Body},
-    config::{SiteConfig, Timeouts},
+    config::{Development, SiteConfig, Timeouts},
     listing::Listing,
+    live_reload::{self, LiveReload},
     proxy::{ProxyRule, Visitor},
     request_path::RequestPath,
     respond::{failure, method_not_allowed, plain, redirect},
@@ -26,18 +27,30 @@ pub struct VirtualHost {
     rewrites: Vec<RewriteRule>,
     headers: Vec<HeaderRule>,
     proxies: Vec<ProxyRule>,
+    live_reload: Option<LiveReload>,
 }
 
 impl VirtualHost {
-    pub fn open(config: SiteConfig) -> anyhow::Result<Self> {
+    pub fn open(mut config: SiteConfig) -> anyhow::Result<Self> {
+        let reloads = config.development == Development::LiveReload;
+        if reloads {
+            // A reloaded page must not take changed files from the cache of the browser.
+            config.files.cache_control = HeaderValue::from_static("no-cache");
+        }
+        let site = Arc::new(Site::open(&config.root, config.files)?);
         Ok(Self {
             hosts: config.hosts,
-            site: Arc::new(Site::open(&config.root, config.files)?),
+            live_reload: reloads.then(|| LiveReload::new(site.clone())),
+            site,
             redirects: config.redirects,
             rewrites: config.rewrites,
             headers: config.headers,
             proxies: config.proxies,
         })
+    }
+
+    pub fn end_streams(&self) {
+        self.live_reload.iter().for_each(LiveReload::stop);
     }
 
     pub async fn respond(
@@ -63,6 +76,11 @@ impl VirtualHost {
         visitor: Visitor,
         timeouts: &Timeouts,
     ) -> Response<Body> {
+        if let Some(live_reload) = &self.live_reload
+            && let Some(response) = live_reload.respond(path, request.method()).await
+        {
+            return response;
+        }
         let query = request.uri().query();
         let redirected = self.redirects.iter().find_map(|rule| Some((rule, rule.location(path, query)?)));
         if let Some((rule, location)) = redirected {
@@ -86,6 +104,9 @@ impl VirtualHost {
         let found =
             tokio::task::spawn_blocking(move || site.find(&path)).await.map_err(io::Error::other)??;
         match found {
+            Found::File(file) | Found::Fallback(file) if self.needs_script(&file) => {
+                live_reload::send_page(file, StatusCode::OK, request.method()).await
+            }
             Found::File(file) => {
                 let mut response = send_file(file, request).await?;
                 if !response.status().is_client_error() {
@@ -94,10 +115,27 @@ impl VirtualHost {
                 Ok(response)
             }
             Found::Fallback(file) => send_file(file, request).await,
-            Found::Listing(listing) => Ok(directory_listing(&listing)),
+            Found::Listing(listing) => Ok(self.directory_listing(&listing)),
             Found::DirectoryWithoutSlash => Ok(redirect(StatusCode::MOVED_PERMANENTLY, &directory_url)),
+            Found::Missing(Some(page)) if self.needs_script(&page) => {
+                live_reload::send_page(page, StatusCode::NOT_FOUND, request.method()).await
+            }
             Found::Missing(page) => missing(page, request.method()),
         }
+    }
+
+    fn needs_script(&self, file: &OpenFile) -> bool {
+        self.live_reload.is_some() && live_reload::is_page(file)
+    }
+
+    fn directory_listing(&self, listing: &Listing) -> Response<Body> {
+        let mut html = listing.to_html();
+        if self.live_reload.is_some() {
+            live_reload::add_script(&mut html);
+        }
+        let mut response = Response::new(body::text(html));
+        response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+        response
     }
 }
 
@@ -106,12 +144,6 @@ fn missing(page: Option<OpenFile>, method: &Method) -> io::Result<Response<Body>
         Some(page) => send_page(page, StatusCode::NOT_FOUND, method),
         None => Ok(plain(StatusCode::NOT_FOUND)),
     }
-}
-
-fn directory_listing(listing: &Listing) -> Response<Body> {
-    let mut response = Response::new(body::text(listing.to_html()));
-    response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
-    response
 }
 
 fn with_query(mut url: String, query: Option<&str>) -> String {

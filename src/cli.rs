@@ -40,6 +40,10 @@ pub struct Args {
     #[arg(long)]
     list: bool,
 
+    /// Reload open pages when a file changes, for development
+    #[arg(long)]
+    reload: bool,
+
     /// File in ROOT to answer with when a path does not exist, for single-page applications
     #[arg(long, value_name = "FILE")]
     fallback: Option<String>,
@@ -106,6 +110,7 @@ impl Args {
         let site = SiteSettings {
             serve_hidden: self.serve_hidden,
             list: self.list,
+            reload: self.reload,
             fallback: self.fallback,
             cache_control: self.cache_control,
             ..SiteSettings::new(self.root)

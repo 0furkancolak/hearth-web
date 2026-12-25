@@ -7,6 +7,7 @@ mod files;
 mod http2;
 mod limits;
 mod listing;
+mod live_reload;
 mod pages;
 mod process;
 mod proxy;

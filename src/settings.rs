@@ -16,8 +16,8 @@ use tokio_rustls::rustls::pki_types::DnsName;
 
 use crate::{
     config::{
-        AcmeOptions, CertificateFiles, Config, Directories, HiddenFiles, SiteConfig, SiteOptions, Timeouts,
-        TlsMode,
+        AcmeOptions, CertificateFiles, Config, Development, Directories, HiddenFiles, SiteConfig,
+        SiteOptions, Timeouts, TlsMode,
     },
     proxy::ProxyRule,
     rules::{HeaderRule, RedirectRule, RewriteRule},
@@ -70,6 +70,9 @@ pub struct SiteSettings {
     pub serve_hidden: bool,
     #[serde(default)]
     pub list: bool,
+    /// Make open pages reload when a file changes.
+    #[serde(default)]
+    pub reload: bool,
     pub fallback: Option<String>,
     #[serde(default = "default_cache_control", deserialize_with = "header_value")]
     pub cache_control: HeaderValue,
@@ -147,6 +150,7 @@ impl SiteSettings {
             root,
             serve_hidden: false,
             list: false,
+            reload: false,
             fallback: None,
             cache_control: default_cache_control(),
             redirects: Vec::new(),
@@ -169,6 +173,7 @@ impl SiteSettings {
                 fallback: self.fallback,
                 cache_control: self.cache_control,
             },
+            development: if self.reload { Development::LiveReload } else { Development::Off },
             redirects: self.redirects,
             rewrites: self.rewrites,
             headers: self.headers,

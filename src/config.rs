@@ -24,6 +24,7 @@ pub struct SiteConfig {
     pub hosts: Vec<String>,
     pub root: PathBuf,
     pub files: SiteOptions,
+    pub development: Development,
     pub redirects: Vec<RedirectRule>,
     pub rewrites: Vec<RewriteRule>,
     pub headers: Vec<HeaderRule>,
@@ -37,6 +38,7 @@ impl SiteConfig {
             hosts: Vec::new(),
             root,
             files: SiteOptions::default(),
+            development: Development::Off,
             redirects: Vec::new(),
             rewrites: Vec::new(),
             headers: Vec::new(),
@@ -63,6 +65,13 @@ impl Default for SiteOptions {
             cache_control: HeaderValue::from_static("no-cache"),
         }
     }
+}
+
+/// Whether open pages reload when a file changes.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Development {
+    Off,
+    LiveReload,
 }
 
 /// What to do with paths that contain a name starting with a dot, such as `.env` or `.git`.

@@ -87,7 +87,11 @@ impl Server {
             background.spawn(upkeep);
         }
         let redirect = OptionFuture::from(self.redirect.map(|endpoint| endpoint.serve(shutdown.clone())));
-        let farewell = shutdown.cancelled().map(|()| log::info(format_args!("shutting down")));
+        let router = &self.router;
+        let farewell = shutdown.cancelled().map(|()| {
+            log::info(format_args!("shutting down"));
+            router.end_streams();
+        });
         tokio::join!(self.main.serve(shutdown.clone()), redirect, farewell);
     }
 

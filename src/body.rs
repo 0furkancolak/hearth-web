@@ -20,7 +20,11 @@ pub fn empty() -> Body {
 }
 
 pub fn text(text: String) -> Body {
-    Full::new(Bytes::from(text)).map_err(|never| match never {}).boxed_unsync()
+    bytes(text.into_bytes())
+}
+
+pub fn bytes(bytes: Vec<u8>) -> Body {
+    Full::new(Bytes::from(bytes)).map_err(|never| match never {}).boxed_unsync()
 }
 
 pub fn stream(reader: impl AsyncRead + Send + 'static) -> Body {
