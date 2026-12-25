@@ -31,6 +31,8 @@ argon2 = "0.6"
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 base64ct = "1"
 rpassword = "8"
+clap_complete = "4"
+qrcode = { version = "0.15", default-features = false }
 
 [dev-dependencies]
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }

@@ -10,6 +10,8 @@ use crate::{
 };
 
 pub struct Config {
+    /// The settings file this came from, if any.
+    pub source: Option<PathBuf>,
     pub listen: SocketAddr,
     /// Chosen by host name.
     pub sites: Vec<SiteConfig>,
@@ -19,7 +21,15 @@ pub struct Config {
     /// Applies to each listening address on its own.
     pub max_connections: u16,
     pub access_log: AccessLogOptions,
+    pub welcome: Welcome,
     pub timeouts: Timeouts,
+}
+
+/// Help for the person who starts the server.
+#[derive(Clone, Copy, Default)]
+pub struct Welcome {
+    pub opens_browser: bool,
+    pub shows_network_address: bool,
 }
 
 pub struct SiteConfig {
@@ -111,6 +121,7 @@ pub enum Precompressed {
     Prefer,
 }
 
+#[derive(Clone, PartialEq)]
 pub enum TlsMode {
     Off,
     /// The first certificate that covers the requested name is used, or else the first one.
@@ -118,11 +129,13 @@ pub enum TlsMode {
     Acme(AcmeOptions),
 }
 
+#[derive(Clone, PartialEq)]
 pub struct CertificateFiles {
     pub cert: PathBuf,
     pub key: PathBuf,
 }
 
+#[derive(Clone, PartialEq)]
 pub struct AcmeOptions {
     pub domains: Vec<String>,
     pub email: Option<String>,
@@ -132,6 +145,7 @@ pub struct AcmeOptions {
     pub directory_ca: Option<PathBuf>,
 }
 
+#[derive(Clone)]
 pub struct Timeouts {
     pub tls_handshake: Duration,
     /// Covers slow request heads and idle keep-alive connections.

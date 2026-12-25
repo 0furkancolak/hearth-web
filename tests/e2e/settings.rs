@@ -23,7 +23,7 @@ pub fn start(directory: &Path) -> ServerProcess {
     ServerProcess::start_with(&["--config", directory.join("hearth.toml").to_str().unwrap()])
 }
 
-fn get_from(address: SocketAddr, host: &str, target: &str) -> Response {
+pub fn get_from(address: SocketAddr, host: &str, target: &str) -> Response {
     let text = format!("GET {target} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
     exchange(&mut connect(address), &text)
 }

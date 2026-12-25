@@ -28,7 +28,7 @@ pub enum LogFormat {
     Json,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct AccessLogOptions {
     pub format: LogFormat,
     /// Standard output if there is none.

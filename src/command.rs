@@ -1,17 +1,34 @@
 //! Commands that do their work and end, instead of serving.
 
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
 
-use crate::{auth, cli::Command, log};
+use clap::CommandFactory;
+
+use crate::{
+    auth,
+    cli::{Args, Command},
+    log, server,
+    settings::Settings,
+};
 
 pub fn run(command: Command) -> anyhow::Result<()> {
     match command {
         Command::HashPassword { name } => {
             let line = auth::hash_password(&name, &read_password()?)?;
             log::info(format_args!("{line}"));
-            Ok(())
+        }
+        Command::Check { file } => {
+            server::check(Settings::read(&file)?)?;
+            log::info(format_args!("{} is fine", file.display()));
+        }
+        Command::Completions { shell } => {
+            // Collected first because the generator panics when a pipe is closed early.
+            let mut script = Vec::new();
+            clap_complete::generate(shell, &mut Args::command(), env!("CARGO_PKG_NAME"), &mut script);
+            io::stdout().write_all(&script)?;
         }
     }
+    Ok(())
 }
 
 /// Reads without showing the password on a terminal, or one line from a pipe.

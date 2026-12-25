@@ -19,7 +19,7 @@ use crate::{
     auth::AuthSettings,
     config::{
         AcmeOptions, CertificateFiles, CleanUrls, Config, Development, Directories, HiddenFiles,
-        Precompressed, SiteConfig, SiteOptions, Timeouts, TlsMode,
+        Precompressed, SiteConfig, SiteOptions, Timeouts, TlsMode, Welcome,
     },
     proxy::ProxyRule,
     rules::{HeaderRule, RedirectRule, RewriteRule},
@@ -128,7 +128,9 @@ impl Settings {
         let settings: Self =
             toml::from_str(&text).with_context(|| format!("invalid settings in {}", path.display()))?;
         let directory = path.parent().unwrap_or(Path::new(""));
-        settings.into_config(directory).with_context(|| format!("invalid settings in {}", path.display()))
+        let config = settings.into_config(directory);
+        let config = config.with_context(|| format!("invalid settings in {}", path.display()))?;
+        Ok(Config { source: Some(path.to_owned()), ..config })
     }
 
     pub fn into_config(self, directory: &Path) -> anyhow::Result<Config> {
@@ -140,6 +142,7 @@ impl Settings {
              redirect_http in a settings file needs [[certificate]] or [acme]"
         );
         Ok(Config {
+            source: None,
             listen: self.listen,
             sites: self
                 .sites
@@ -153,6 +156,7 @@ impl Settings {
                 format: self.log.format,
                 file: self.log.file.map(|file| directory.join(file)),
             },
+            welcome: Welcome::default(),
             timeouts: Timeouts::default(),
         })
     }

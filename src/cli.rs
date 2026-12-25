@@ -1,15 +1,16 @@
 use std::{
-    net::SocketAddr,
+    net::{Ipv4Addr, SocketAddr},
     num::NonZeroU16,
     path::{Path, PathBuf},
 };
 
 use clap::{Parser, Subcommand};
+use clap_complete::Shell;
 use hyper::header::HeaderValue;
 
 use crate::{
     access_log::LogFormat,
-    config::Config,
+    config::{Config, Welcome},
     settings::{AcmeSettings, CertificateSettings, LogSettings, Settings, SiteSettings},
 };
 
@@ -26,11 +27,19 @@ pub struct Args {
 
     /// Read everything from a TOML file instead of the options below
     #[arg(long, value_name = "FILE", exclusive = true)]
-    config: Option<PathBuf>,
+    pub config: Option<PathBuf>,
 
     /// Address and port to listen on
     #[arg(long, value_name = "IP:PORT", default_value = "127.0.0.1:8080", value_parser = parse_listen_address)]
     listen: SocketAddr,
+
+    /// Listen on all network interfaces, with the port of --listen, and show the address as a QR code
+    #[arg(long)]
+    lan: bool,
+
+    /// Open the site in the browser
+    #[arg(long)]
+    open: bool,
 
     /// Connections served at the same time per listening address; further clients wait
     #[arg(long, value_name = "COUNT", default_value = "100")]
@@ -116,13 +125,21 @@ pub enum Command {
         /// Name the visitor has to enter
         name: String,
     },
+    /// Check a settings file and everything it refers to without serving it
+    Check { file: PathBuf },
+    /// Print a completion script for a shell
+    Completions { shell: Shell },
 }
 
 impl Args {
     pub fn into_config(self) -> anyhow::Result<Config> {
         match &self.config {
             Some(file) => Settings::read(file),
-            None => self.into_settings().into_config(Path::new("")),
+            None => {
+                let welcome = Welcome { opens_browser: self.open, shows_network_address: self.lan };
+                let config = self.into_settings().into_config(Path::new(""))?;
+                Ok(Config { welcome, ..config })
+            }
         }
     }
 
@@ -147,7 +164,7 @@ impl Args {
             ..SiteSettings::new(self.root)
         };
         Settings {
-            listen: self.listen,
+            listen: if self.lan { (Ipv4Addr::UNSPECIFIED, self.listen.port()).into() } else { self.listen },
             max_connections: self.max_connections,
             redirect_http: self.redirect_http,
             certificates: certificates.into_iter().collect(),

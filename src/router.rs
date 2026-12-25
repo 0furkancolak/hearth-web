@@ -13,6 +13,7 @@ use crate::{
     config::{SiteConfig, Timeouts},
     proxy::{Proxied, Visitor},
     redirect::HttpsRedirect,
+    reload::SharedRouter,
     respond::plain,
     site::Site,
     virtual_host::VirtualHost,
@@ -21,7 +22,7 @@ use crate::{
 /// What a listening address offers.
 #[derive(Clone)]
 pub enum Service {
-    Sites(Arc<Router>),
+    Sites(Arc<SharedRouter>),
     HttpsRedirect(Arc<HttpsRedirect>),
 }
 
@@ -34,7 +35,7 @@ impl Service {
         timeouts: &Timeouts,
     ) -> Response<Body> {
         let mut response = match self {
-            Self::Sites(router) => router.respond(request, visitor, timeouts).await,
+            Self::Sites(router) => router.current().respond(request, visitor, timeouts).await,
             Self::HttpsRedirect(redirect) => redirect.respond(&request),
         };
         if response.extensions().get::<Proxied>().is_some() {

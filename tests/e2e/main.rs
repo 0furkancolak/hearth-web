@@ -3,6 +3,7 @@
 mod acme;
 mod auth;
 mod client;
+mod commands;
 mod compression;
 mod files;
 mod http2;
@@ -13,6 +14,7 @@ mod pages;
 mod process;
 mod proxy;
 mod redirect;
+mod reload;
 mod server;
 mod settings;
 mod tls;
