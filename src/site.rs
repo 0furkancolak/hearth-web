@@ -2,6 +2,7 @@ use std::{
     fs::File,
     hash::{DefaultHasher, Hash, Hasher},
     io::{self, ErrorKind},
+    os::unix::fs::MetadataExt as _,
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -128,8 +129,10 @@ impl Site {
     /// The path does not have to exist yet.
     pub fn ensure_outside(&self, secret: &Path) -> anyhow::Result<()> {
         let resolved = resolve(secret).with_context(|| format!("cannot resolve {}", secret.display()))?;
+        // Compared by identity, because macOS shows `/Users` as `/System/Volumes/Data/Users` too.
+        let root = self.file_identity(Path::new("."))?;
         ensure!(
-            !resolved.starts_with(&self.root),
+            !resolved.ancestors().any(|directory| identity_of(directory).is_ok_and(|found| found == root)),
             "{} is inside the served directory; move it elsewhere",
             secret.display()
         );
@@ -337,6 +340,11 @@ impl Site {
         }
         Ok(file)
     }
+}
+
+fn identity_of(path: &Path) -> io::Result<FileIdentity> {
+    let metadata = path.metadata()?;
+    Ok(FileIdentity { device: metadata.dev(), inode: metadata.ino() })
 }
 
 fn hash_file(path: &RequestPath, metadata: &Metadata) -> u64 {

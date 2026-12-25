@@ -61,6 +61,17 @@ fn refuses_secrets_inside_the_root() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn refuses_secrets_inside_the_root_under_their_other_name() {
+    let root = tempfile::tempdir().unwrap();
+    let same_root = Path::new("/System/Volumes/Data")
+        .join(root.path().canonicalize().unwrap().strip_prefix("/").unwrap());
+    let site = Site::open(root.path(), SiteOptions::default()).unwrap();
+    assert!(same_root.exists());
+    assert!(site.ensure_outside(&same_root.join("new/key.pem")).is_err());
+}
+
+#[test]
 fn opening_a_fifo_fails_instead_of_waiting_for_a_writer() {
     let root = tempfile::tempdir().unwrap();
     assert!(Command::new("mkfifo").arg(root.path().join("fifo")).status().unwrap().success());
