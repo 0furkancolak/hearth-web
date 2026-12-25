@@ -45,7 +45,9 @@ $ hearth-web site --listen 0.0.0.0:443 --acme-domain example.com --acme-cache ~/
 
 ## Limits
 
-- Not tested on macOS yet, only type-checked. ACME was tested against a local Pebble server, not against Let's Encrypt.
+- Built from source and tried on macOS 27.3 (Apple M4), on `127.0.0.1` and `::1` only. Not tried there: `--lan`, ports below 1024, the release package, `cargo install`, and `--open` with a real browser.
+- ACME was tested against a local Pebble server on Linux and a simple local fake server on macOS, not against Let's Encrypt.
+- Redirect, rewrite, header and proxy rules are case-sensitive, while macOS finds a file under any spelling. Password and hidden file rules hold for every spelling.
 - No HTTP/3, no unencrypted HTTP/2, no wildcard certificates.
 - The reverse proxy connects to `http://` services only and does not balance load.
 - Requests for several ranges at once get the whole file.

@@ -152,6 +152,8 @@ $ hearth-web site --log-format json --access-log /var/log/hearth.log
 $ hearth-web completions zsh > ~/.zfunc/_hearth-web
 ```
 
+zsh'ın dosyayı bulması için `~/.zshrc` içinde `compinit` çağrısından önce `fpath=(~/.zfunc $fpath)` satırı bulunmalıdır; macOS bunu kendiliğinden eklemez. `~/.zfunc` dizini yoksa önce `mkdir ~/.zfunc` ile oluşturabilirsiniz.
+
 JSON satırında zaman, adres, alan adı, yöntem, yol, protokol, durum, gönderilen bayt ve süre bulunur. Dosya döndürüldükten sonra `SIGHUP` gönderirseniz yeni dosyaya geçilir.
 
 ### HTTP'den HTTPS'e yönlendirme
@@ -208,7 +210,7 @@ $ hearth-web site --listen 0.0.0.0:443 \
 - **ACME:** TLS-ALPN-01 doğrulaması aynı port üzerinden yapılır, 80 numaralı port gerekmez. Hesap anahtarı ve sertifika `--acme-cache` dizininde yalnızca sizin okuyabileceğiniz dosyalarda durur. Alma başarısız olursa artan aralıklarla yeniden denenir, sunucu çalışmayı sürdürür.
 - **Noktayla başlayan adlar:** `.env` ve `.git/config` gibi yollar 404 alır. En üstteki `.well-known` bunun dışındadır. Hepsini sunmak için `--serve-hidden` kullanabilirsiniz.
 - **Özel dosyalar:** Sertifika, anahtar, parola veya erişim günlüğü dosyası ya da `--acme-cache` dizini sunulan dizinin içindeyse program başlamaz. Ayar dosyası oradaysa uyarır. Sorgu dizgisi loga yazılmaz.
-- **Sınır değerler:** Her dinleyici için 100 eşzamanlı bağlantı (`--max-connections`, en çok 65535; dolunca dakikada en çok bir uyarı yazılır ve yeni istemciler bekler), 16 KiB istek başlığı, TLS el sıkışması için 10 saniye, istek başlığı ve boşta bekleme için 15 saniye, okumayan istemci için 30 saniye. Kapanırken süren indirmelere 5 saniye tanınır; takılı kalan disk işlemleri beklenmez. Dizin listesi en çok 10.000 ad gösterir.
+- **Sınır değerler:** Her dinleyici için 100 eşzamanlı bağlantı (`--max-connections`, en çok 65535; dolunca dakikada en çok bir uyarı yazılır ve yeni istemciler bekler), 16 KiB istek başlığı, TLS el sıkışması için 10 saniye, istek başlığı ve boşta bekleme için 15 saniye, okumayan istemci için 30 saniye. Kapanırken süren indirmelere 5 saniye tanınır; takılı kalan disk işlemleri beklenmez. Dizin listesi en çok 10.000 ad gösterir. Program açık dosya sınırını (macOS'ta 256 ile başlar) sistemin izin verdiği ölçüde 10.240'a yükseltir; yaklaşık 3.000'den çok bağlantı için başlatmadan önce `ulimit -n` ile artırabilirsiniz.
 
 ## Testler
 
@@ -227,8 +229,9 @@ $ PEBBLE=~/go/bin/pebble cargo test -- --ignored
 
 **Denenmeyenler**
 
-- **macOS'ta denenmedi.** Rust kodu `aarch64-apple-darwin` için tip denetiminden geçti, ancak C bağımlılığı (`aws-lc-sys`) o hedefe derlenmedi ve program Mac'te çalıştırılmadı. `--open` (`open` komutu), `--lan`, terminal kapanınca durma ve büyük/küçük harf ayırmayan disk davranışı da buna dahildir.
-- ACME akışı (alma, saklama, yeniden başlatınca kullanma ve 20 saniye ömürlü sertifikayı çalışırken yenileme) Linux'ta Pebble ile denendi. Let's Encrypt'in deneme ve üretim ortamlarıyla **denenmedi**.
+- macOS 27.3 (Apple M4) üzerinde kaynaktan derlenip yalnızca `127.0.0.1` ve `::1` adreslerinde denendi: dosya sunma, sıkıştırma, HTTPS ve HTTP/2, yönlendirme, ters vekil, WebSocket, parola, `SIGHUP`, terminal kapanınca durma ve büyük/küçük harf ayırmayan APFS davranışı.
+- Mac'te **denenmeyenler:** `--lan`, `0.0.0.0` ve `[::]` adresleri, 1024'ten küçük portlar, Releases sayfasındaki paket ve `cargo install`. `--open` yalnızca yerine konan sahte bir `open` komutuyla denendi, gerçek tarayıcı açılmadı.
+- ACME akışı (alma, saklama, yeniden başlatınca kullanma ve kısa ömürlü sertifikayı çalışırken yenileme) Linux'ta Pebble ile, Mac'te ise yerel ve basit bir sahte ACME sunucusuyla denendi; Pebble testleri Mac'te çalıştırılmadı. Let's Encrypt'in deneme ve üretim ortamlarıyla **denenmedi**.
 
 **Bulunmayanlar**
 
@@ -251,6 +254,7 @@ $ PEBBLE=~/go/bin/pebble cargo test -- --ignored
 - Yanlış parola denemeleri yavaşlatılır ama adres engellenmez.
 - Komut satırıyla ve log dosyası olmadan başlatılan program `SIGHUP` gelince durur.
 - Gizli dosya denetimi istenen yola bakar. Adı noktayla başlamayan bir sembolik bağlantı, kök dizin içindeki gizli bir dosyayı gösteriyorsa o dosya sunulur.
+- Yönlendirme, yeniden yazma, başlık ve vekil kuralları büyük/küçük harfe duyarlıdır. macOS diski ise harf farkına bakmadığı için `/Docs/a.txt` isteği dosyayı bulur ama `/docs/*` için yazılmış başlığı almaz. Parola ve gizli dosya kuralları bundan etkilenmez.
 - Mutlak yollu sembolik bağlantılar, hedefi kök dizinin içinde olsa bile reddedilir. Göreli bağlantı kullanabilirsiniz.
 - Metin dosyalarının UTF-8 olduğu varsayılır. Adı UTF-8 olmayan dosyalar sunulmaz.
 - Boyutu ve değişiklik zamanı aynı kalan bir içerik değişikliğini `ETag` fark etmez.
