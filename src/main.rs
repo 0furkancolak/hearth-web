@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 
 use clap::Parser;
-use hearth_web::{cli::Args, command, hangup::Hangups, log, server::Server, shutdown};
+use hearth_web::{cli::Args, command, file_limit, hangup::Hangups, log, server::Server, shutdown};
 
 fn main() -> ExitCode {
     match run(Args::parse()) {
@@ -21,6 +21,7 @@ fn run(args: Args) -> anyhow::Result<()> {
 }
 
 async fn serve(args: Args) -> anyhow::Result<()> {
+    file_limit::raise();
     let shutdown = shutdown::on_signal()?;
     let settings = args.config.clone();
     let server = Server::bind(args.into_config()?).await?;

@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::client::{PATIENCE, get};
+use crate::client::{PATIENCE, connect, get};
 
 /// The real binary, killed when dropped so that a failing test leaves no process behind.
 pub struct ServerProcess {
@@ -217,4 +217,16 @@ fn writes_json_to_a_log_file_outside_the_root() {
     let entry: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!((&entry["path"], &entry["bytes"]), (&"/a.txt".into(), &5.into()));
     assert_eq!((&entry["host"], &entry["protocol"]), (&"localhost".into(), &"HTTP/1.1".into()));
+}
+
+#[test]
+fn serves_more_visitors_than_the_initial_file_limit_allows() {
+    const FEW_FILES: &str = "ulimit -S -n 32 && exec \"$0\" \"$@\"";
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("a.txt"), "a").unwrap();
+    let mut command = Command::new("sh");
+    command.args(["-c", FEW_FILES, env!("CARGO_BIN_EXE_hearth-web")]);
+    let server = ServerProcess::spawn(command.arg(root.path()).args(["--listen", "127.0.0.1:0"]));
+    let _idle: Vec<_> = (0..40).map(|_| connect(server.address)).collect();
+    assert_eq!(get(server.address, "/a.txt").status, 200);
 }
