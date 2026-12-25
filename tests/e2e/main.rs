@@ -1,6 +1,7 @@
 //! End-to-end tests. Everything runs on loopback with ports chosen by the system.
 
 mod acme;
+mod auth;
 mod client;
 mod compression;
 mod files;

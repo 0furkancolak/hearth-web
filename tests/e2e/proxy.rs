@@ -18,13 +18,13 @@ use crate::{
 const SHORT: Duration = Duration::from_millis(300);
 
 /// Answers every connection with the same bytes and reports the requests it received.
-struct Upstream {
-    address: SocketAddr,
+pub struct Upstream {
+    pub address: SocketAddr,
     requests: Receiver<String>,
 }
 
 impl Upstream {
-    fn answering(answer: &'static str) -> Self {
+    pub fn answering(answer: &'static str) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let (report, requests) = channel();
@@ -43,7 +43,7 @@ impl Upstream {
         Self { address, requests }
     }
 
-    fn request(&self) -> String {
+    pub fn request(&self) -> String {
         self.requests.recv_timeout(PATIENCE).expect("a request reached the service").to_lowercase()
     }
 }

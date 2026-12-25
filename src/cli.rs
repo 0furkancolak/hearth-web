@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use hyper::header::HeaderValue;
 
 use crate::{
@@ -14,8 +14,11 @@ use crate::{
 
 /// Serve a directory over HTTP or HTTPS.
 #[derive(Parser)]
-#[command(version)]
+#[command(version, args_conflicts_with_subcommands = true)]
 pub struct Args {
+    #[command(subcommand)]
+    pub command: Option<Command>,
+
     /// Directory to serve
     #[arg(default_value = ".")]
     root: PathBuf,
@@ -95,6 +98,15 @@ pub struct Args {
     /// PEM roots to trust for the ACME directory, for a private CA
     #[arg(long, value_name = "FILE", requires = "acme_domain")]
     acme_ca: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Ask for a password and print the line for a [[site.auth]] users file
+    HashPassword {
+        /// Name the visitor has to enter
+        name: String,
+    },
 }
 
 impl Args {

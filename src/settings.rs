@@ -15,6 +15,7 @@ use serde::{Deserialize, Deserializer, de::Error};
 use tokio_rustls::rustls::pki_types::DnsName;
 
 use crate::{
+    auth::AuthSettings,
     config::{
         AcmeOptions, CertificateFiles, CleanUrls, Config, Development, Directories, HiddenFiles,
         Precompressed, SiteConfig, SiteOptions, Timeouts, TlsMode,
@@ -88,6 +89,8 @@ pub struct SiteSettings {
     pub headers: Vec<HeaderRule>,
     #[serde(default, rename = "proxy")]
     pub proxies: Vec<ProxyRule>,
+    #[serde(default)]
+    pub auth: Vec<AuthSettings>,
 }
 
 pub fn default_listen() -> SocketAddr {
@@ -163,6 +166,7 @@ impl SiteSettings {
             rewrites: Vec::new(),
             headers: Vec::new(),
             proxies: Vec::new(),
+            auth: Vec::new(),
         }
     }
 
@@ -186,6 +190,11 @@ impl SiteSettings {
             rewrites: self.rewrites,
             headers: self.headers,
             proxies: self.proxies,
+            auth: self
+                .auth
+                .into_iter()
+                .map(|rule| AuthSettings { users: directory.join(rule.users), ..rule })
+                .collect(),
         })
     }
 }

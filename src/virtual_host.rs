@@ -1,12 +1,13 @@
 use std::{io, sync::Arc};
 
 use hyper::{
-    Method, Request, Response, StatusCode,
+    HeaderMap, Method, Request, Response, StatusCode,
     body::Incoming,
-    header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue},
+    header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, HeaderValue},
 };
 
 use crate::{
+    auth::{Guard, ProtectedPath},
     body::{self, Body},
     config::{Development, SiteConfig, Timeouts},
     listing::Listing,
@@ -28,6 +29,7 @@ pub struct VirtualHost {
     headers: Vec<HeaderRule>,
     proxies: Vec<ProxyRule>,
     live_reload: Option<LiveReload>,
+    guard: Arc<Guard>,
 }
 
 impl VirtualHost {
@@ -41,12 +43,17 @@ impl VirtualHost {
         Ok(Self {
             hosts: config.hosts,
             live_reload: reloads.then(|| LiveReload::new(site.clone())),
+            guard: Arc::new(Guard::load(&config.auth)?),
             site,
             redirects: config.redirects,
             rewrites: config.rewrites,
             headers: config.headers,
             proxies: config.proxies,
         })
+    }
+
+    pub fn asks_for_passwords(&self) -> bool {
+        !self.guard.is_empty()
     }
 
     pub fn end_streams(&self) {
@@ -72,10 +79,16 @@ impl VirtualHost {
     async fn answer(
         &self,
         path: &RequestPath,
-        request: Request<Incoming>,
+        mut request: Request<Incoming>,
         visitor: Visitor,
         timeouts: &Timeouts,
     ) -> Response<Body> {
+        let rule = self.guard.rule_for_path(path);
+        if let Some(rule) = &rule
+            && let Err(refusal) = rule.admit(request.headers()).await
+        {
+            return refusal;
+        }
         if let Some(live_reload) = &self.live_reload
             && let Some(response) = live_reload.respond(path, request.method()).await
         {
@@ -87,6 +100,10 @@ impl VirtualHost {
             return redirect(rule.status(), &location);
         }
         if let Some(proxy) = self.proxies.iter().find(|proxy| proxy.matches(path)) {
+            if rule.is_some() {
+                // The password is meant for this server, not for the service behind it.
+                request.headers_mut().remove(AUTHORIZATION);
+            }
             return proxy.forward(request, path, visitor, timeouts).await;
         }
         if !matches!(*request.method(), Method::GET | Method::HEAD) {
@@ -95,27 +112,35 @@ impl VirtualHost {
         // Only the first matching rule applies, so rewrites cannot loop.
         let rewritten = self.rewrites.iter().find_map(|rule| rule.apply(path));
         let path = rewritten.unwrap_or_else(|| path.clone());
+        if let Some(rule) = self.guard.rule_for_path(&path)
+            && let Err(refusal) = rule.admit(request.headers()).await
+        {
+            return refusal;
+        }
         self.serve_files(path, &request).await.unwrap_or_else(|error| failure(&error))
     }
 
     async fn serve_files<B>(&self, path: RequestPath, request: &Request<B>) -> io::Result<Response<Body>> {
         let directory_url = with_query(path.directory_url(), request.uri().query());
-        let site = self.site.clone();
-        let found =
-            tokio::task::spawn_blocking(move || site.find(&path)).await.map_err(io::Error::other)??;
+        let (found, rule) = self.find(path, request.headers().clone()).await?;
+        if let Some(rule) = rule
+            && let Err(refusal) = rule.admit(request.headers()).await
+        {
+            return Ok(refusal);
+        }
         match found {
             Found::File(file) | Found::Fallback(file) if self.needs_script(&file) => {
                 live_reload::send_page(file, StatusCode::OK, request.method()).await
             }
             Found::File(file) => {
-                let mut response = self.send(file, request).await?;
+                let mut response = send_file(file, request).await?;
                 if !response.status().is_client_error() {
                     response.headers_mut().insert(CACHE_CONTROL, self.site.cache_control().clone());
                 }
                 Ok(response)
             }
-            Found::Fallback(file) => self.send(file, request).await,
-            Found::Listing(listing) => Ok(self.directory_listing(&listing)),
+            Found::Fallback(file) => send_file(file, request).await,
+            Found::Listing { listing, .. } => Ok(self.directory_listing(&listing)),
             Found::DirectoryWithoutSlash => Ok(redirect(StatusCode::MOVED_PERMANENTLY, &directory_url)),
             Found::Missing(Some(page)) if self.needs_script(&page) => {
                 live_reload::send_page(page, StatusCode::NOT_FOUND, request.method()).await
@@ -124,11 +149,31 @@ impl VirtualHost {
         }
     }
 
-    async fn send<B>(&self, file: OpenFile, request: &Request<B>) -> io::Result<Response<Body>> {
-        let (site, headers) = (self.site.clone(), request.headers().clone());
-        let choose = move || site.prefer_precompressed(file, &headers);
-        let file = tokio::task::spawn_blocking(choose).await.map_err(io::Error::other)?;
-        send_file(file, request).await
+    /// Looks for the content and the password rule that applies to where it really is.
+    async fn find(
+        &self,
+        path: RequestPath,
+        headers: HeaderMap,
+    ) -> io::Result<(Found, Option<Arc<ProtectedPath>>)> {
+        let (site, guard) = (self.site.clone(), self.guard.clone());
+        let adds_scripts = self.live_reload.is_some();
+        let look_up = move || {
+            let found = match site.find(&path)? {
+                Found::File(file) if !(adds_scripts && live_reload::is_page(&file)) => {
+                    Found::File(site.prefer_precompressed(file, &headers))
+                }
+                Found::Fallback(file) if !(adds_scripts && live_reload::is_page(&file)) => {
+                    Found::Fallback(site.prefer_precompressed(file, &headers))
+                }
+                other => other,
+            };
+            let rule = match found.location() {
+                Some(location) => guard.rule_for_file(&site, location)?,
+                None => None,
+            };
+            Ok((found, rule))
+        };
+        tokio::task::spawn_blocking(look_up).await.map_err(io::Error::other)?
     }
 
     fn needs_script(&self, file: &OpenFile) -> bool {

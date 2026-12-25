@@ -38,6 +38,9 @@ impl Server {
     pub async fn bind(config: Config) -> anyhow::Result<Self> {
         let router = Arc::new(Router::open(config.sites)?);
         let tls = prepare_tls(&router, config.tls)?;
+        if tls.is_none() && router.asks_for_passwords() {
+            log::warning(format_args!("without TLS, passwords can be read by anyone on the network path"));
+        }
         let timeouts = Arc::new(config.timeouts);
         let endpoint = |listener, tls, service| Endpoint {
             listener,

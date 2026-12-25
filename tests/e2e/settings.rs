@@ -9,7 +9,7 @@ use crate::{
 };
 
 /// A directory with two sites and a settings file next to them.
-fn workspace(settings: &str) -> TempDir {
+pub fn workspace(settings: &str) -> TempDir {
     let directory = tempfile::tempdir().unwrap();
     for site in ["one", "two"] {
         fs::create_dir(directory.path().join(site)).unwrap();

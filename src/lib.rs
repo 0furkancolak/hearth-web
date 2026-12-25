@@ -2,9 +2,11 @@
 
 pub mod acme;
 mod activity;
+pub mod auth;
 mod body;
 mod certificate;
 pub mod cli;
+pub mod command;
 mod compression;
 mod conditional;
 pub mod config;

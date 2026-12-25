@@ -34,6 +34,10 @@ impl Pattern {
         Self { segments: Vec::new(), covers_below: true }
     }
 
+    pub fn segments(&self) -> &[String] {
+        &self.segments
+    }
+
     /// The same pattern, always including everything below it.
     pub fn with_everything_below(self) -> Self {
         Self { covers_below: true, ..self }

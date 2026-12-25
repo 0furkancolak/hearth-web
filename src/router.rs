@@ -57,11 +57,19 @@ pub struct Router {
 impl Router {
     pub fn open(sites: Vec<SiteConfig>) -> anyhow::Result<Self> {
         ensure_distinct_hosts(&sites)?;
-        Ok(Self { hosts: sites.into_iter().map(VirtualHost::open).collect::<Result<_, _>>()? })
+        let password_files: Vec<_> =
+            sites.iter().flat_map(|site| &site.auth).map(|rule| rule.users.clone()).collect();
+        let router = Self { hosts: sites.into_iter().map(VirtualHost::open).collect::<Result<_, _>>()? };
+        password_files.iter().try_for_each(|file| router.ensure_outside(file))?;
+        Ok(router)
     }
 
     pub fn sites(&self) -> impl Iterator<Item = &Site> {
         self.hosts.iter().map(|host| host.site.as_ref())
+    }
+
+    pub fn asks_for_passwords(&self) -> bool {
+        self.hosts.iter().any(VirtualHost::asks_for_passwords)
     }
 
     /// Ends responses that would otherwise last as long as the visitor wants.

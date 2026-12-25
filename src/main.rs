@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 
 use clap::Parser;
-use hearth_web::{cli::Args, log, server::Server, shutdown};
+use hearth_web::{cli::Args, command, log, server::Server, shutdown};
 
 fn main() -> ExitCode {
     match run(Args::parse()) {
@@ -14,6 +14,9 @@ fn main() -> ExitCode {
 }
 
 fn run(args: Args) -> anyhow::Result<()> {
+    if let Some(command) = args.command {
+        return command::run(command);
+    }
     shutdown::run_without_stragglers(serve(args))?
 }
 

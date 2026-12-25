@@ -9,7 +9,7 @@ use std::{
 use anyhow::{Context, ensure};
 use cap_std::{
     ambient_authority,
-    fs::{Dir, DirEntry, Metadata, OpenOptions, OpenOptionsExt},
+    fs::{Dir, DirEntry, Metadata, MetadataExt, OpenOptions, OpenOptionsExt},
 };
 
 use hyper::{HeaderMap, header::HeaderValue};
@@ -45,7 +45,7 @@ pub struct Site {
 
 pub struct OpenFile {
     /// Relative to the root.
-    path: PathBuf,
+    pub path: PathBuf,
     modified: SystemTime,
     pub file: File,
     pub length: u64,
@@ -61,11 +61,32 @@ pub enum Found {
     File(OpenFile),
     /// Nothing is there, but the application page takes over.
     Fallback(OpenFile),
-    Listing(Listing),
+    Listing {
+        directory: PathBuf,
+        listing: Listing,
+    },
     /// A directory was requested without its trailing slash, which would break relative links.
     DirectoryWithoutSlash,
     /// Nothing is there; carries the custom error page if the site has one.
     Missing(Option<OpenFile>),
+}
+
+impl Found {
+    /// Where the content comes from, relative to the root.
+    pub fn location(&self) -> Option<&Path> {
+        match self {
+            Self::File(file) | Self::Fallback(file) | Self::Missing(Some(file)) => Some(&file.path),
+            Self::Listing { directory, .. } => Some(directory),
+            Self::DirectoryWithoutSlash | Self::Missing(None) => None,
+        }
+    }
+}
+
+/// Tells files apart regardless of the names that lead to them.
+#[derive(Clone, Copy, PartialEq)]
+pub struct FileIdentity {
+    device: u64,
+    inode: u64,
 }
 
 impl Site {
@@ -128,10 +149,32 @@ impl Site {
     }
 
     fn find_clean_url(&self, request: &RequestPath) -> Option<OpenFile> {
+        self.clean_url_file(request).and_then(|path| self.open_file(&path).ok())
+    }
+
+    fn clean_url_file(&self, request: &RequestPath) -> Option<PathBuf> {
         let is_candidate = self.clean_urls == CleanUrls::AddHtml && !request.has_trailing_slash();
         let mut path = request.relative().into_os_string();
         path.push(".html");
-        is_candidate.then(|| self.open_file(Path::new(&path)).ok()).flatten()
+        is_candidate.then(|| path.into())
+    }
+
+    /// Identifies what a path stands for, if there is anything.
+    pub fn identity(&self, request: &RequestPath) -> Option<FileIdentity> {
+        let direct = self.file_identity(&request.relative()).ok();
+        direct.or_else(|| self.file_identity(&self.clean_url_file(request)?).ok())
+    }
+
+    pub fn file_identity(&self, path: &Path) -> io::Result<FileIdentity> {
+        let metadata = self.directory.metadata(path)?;
+        Ok(FileIdentity { device: metadata.dev(), inode: metadata.ino() })
+    }
+
+    /// The file itself and the directories around it up to the root, with symlinks resolved.
+    pub fn real_ancestors(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
+        let real = self.directory.canonicalize(path)?;
+        let or_root = |path: &Path| if path.as_os_str().is_empty() { ".".into() } else { path.to_owned() };
+        Ok(real.ancestors().map(or_root).collect())
     }
 
     /// Replaces the file with a stored compressed copy if the client accepts one.
@@ -180,7 +223,7 @@ impl Site {
     fn open_directory(&self, request: &RequestPath) -> io::Result<Found> {
         match self.open_file(&request.relative().join(INDEX_FILE)) {
             Err(error) if is_missing(&error) && self.directories == Directories::List => {
-                self.list(request).map(Found::Listing)
+                Ok(Found::Listing { directory: request.relative(), listing: self.list(request)? })
             }
             outcome => outcome.map(Found::File),
         }

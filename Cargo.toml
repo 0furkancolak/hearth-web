@@ -26,7 +26,16 @@ tokio-io-timeout = "1"
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "tls12"] }
 tokio-util = { version = "0.7", features = ["io", "rt"] }
 toml = "1"
+argon2 = "0.6"
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+base64ct = "1"
+rpassword = "8"
 
 [dev-dependencies]
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 tempfile = "3"
+
+# Hashing a password is slow by design and takes seconds without optimization.
+[profile.dev.package]
+argon2 = { opt-level = 3 }
+blake2 = { opt-level = 3 }

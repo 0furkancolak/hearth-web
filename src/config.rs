@@ -3,6 +3,7 @@ use std::{net::SocketAddr, path::PathBuf, time::Duration};
 use hyper::header::HeaderValue;
 
 use crate::{
+    auth::AuthSettings,
     proxy::ProxyRule,
     rules::{HeaderRule, RedirectRule, RewriteRule},
 };
@@ -29,6 +30,7 @@ pub struct SiteConfig {
     pub rewrites: Vec<RewriteRule>,
     pub headers: Vec<HeaderRule>,
     pub proxies: Vec<ProxyRule>,
+    pub auth: Vec<AuthSettings>,
 }
 
 impl SiteConfig {
@@ -43,6 +45,7 @@ impl SiteConfig {
             rewrites: Vec::new(),
             headers: Vec::new(),
             proxies: Vec::new(),
+            auth: Vec::new(),
         }
     }
 }
