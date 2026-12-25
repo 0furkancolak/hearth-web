@@ -14,6 +14,8 @@ use crate::{
 pub fn run(command: Command) -> anyhow::Result<()> {
     match command {
         Command::HashPassword { name } => {
+            // Nobody should have to type a password only to learn that the name is wrong.
+            auth::check_name(&name)?;
             let line = auth::hash_password(&name, &read_password()?)?;
             log::info(format_args!("{line}"));
         }

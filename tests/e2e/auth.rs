@@ -1,6 +1,6 @@
 use std::{
     fs,
-    io::Write,
+    io::{Read, Write},
     net::SocketAddr,
     os::unix::fs::symlink,
     process::{Command, Stdio},
@@ -141,6 +141,22 @@ fn password_files_inside_a_site_or_with_plain_passwords_stop_the_start() {
     fs::write(directory.path().join("one/users"), "bob:hunter2").unwrap();
     let error = start();
     assert!(error.contains("hash-password") && !error.contains("hunter2"), "{error}");
+}
+
+#[test]
+fn hash_password_refuses_a_bad_name_before_asking_for_the_password() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_hearth-web"))
+        .args(["hash-password", "a:b"])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Nothing is ever written there, so a program that asks first would not end.
+    let _password_input = child.stdin.take();
+    let mut error = String::new();
+    child.stderr.take().unwrap().read_to_string(&mut error).unwrap();
+    assert!(error.contains("cannot be used"), "{error}");
+    assert_eq!(child.wait().unwrap().code(), Some(1));
 }
 
 #[test]

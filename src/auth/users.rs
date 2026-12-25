@@ -127,10 +127,16 @@ impl Credentials {
     }
 }
 
-/// Builds a line for the password file.
-pub fn hash_password(name: &str, password: &str) -> anyhow::Result<String> {
+/// Refuses names that would break the password file.
+pub fn check_name(name: &str) -> anyhow::Result<()> {
     let is_usable = !name.is_empty() && !name.starts_with('#') && name.trim() == name;
     ensure!(is_usable && !name.contains([':', '\n', '\r']), "the name {name:?} cannot be used");
+    Ok(())
+}
+
+/// Builds a line for the password file.
+pub fn hash_password(name: &str, password: &str) -> anyhow::Result<String> {
+    check_name(name)?;
     ensure!(!password.is_empty(), "the password is empty");
     ensure!(name.len() + password.len() < MAX_CREDENTIALS_LENGTH, "the name or password is too long");
     let hash = Argon2::default().hash_password(password.as_bytes());

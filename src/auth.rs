@@ -14,7 +14,7 @@ use hyper::{
 };
 use serde::Deserialize;
 
-pub use users::{Users, hash_password};
+pub use users::{Users, check_name, hash_password};
 
 use crate::{body::Body, request_path::RequestPath, respond::plain, rules::Pattern, site::Site};
 
