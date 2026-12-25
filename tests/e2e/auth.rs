@@ -1,9 +1,10 @@
 use std::{
-    fs,
+    fs::{self, File},
     io::{Read, Write},
     net::SocketAddr,
     os::unix::fs::symlink,
     process::{Command, Stdio},
+    time::UNIX_EPOCH,
 };
 
 use hearth_web::auth::hash_password;
@@ -77,6 +78,8 @@ fn no_other_way_leads_to_protected_files() {
     symlink("admin/plan.html", root.join("page.html")).unwrap();
     symlink("admin/plan.html", root.join("404.html")).unwrap();
     fs::write(root.join("open.txt"), "open").unwrap();
+    // A stored copy only counts if it is not older, and the plan was written first.
+    File::options().write(true).open(root.join("open.txt")).unwrap().set_modified(UNIX_EPOCH).unwrap();
     symlink("admin/plan.html", root.join("open.txt.gz")).unwrap();
     fs::write(root.join("note.html"), "the plan").unwrap();
     let server = start(directory.path());
