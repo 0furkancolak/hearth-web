@@ -75,7 +75,8 @@ impl ServerProcess {
     pub fn wait_for_error(&self, wanted: &str) {
         let deadline = Instant::now() + PATIENCE;
         while !self.errors.lock().unwrap().contains(wanted) {
-            assert!(Instant::now() < deadline, "no {wanted:?} on standard error");
+            let is_in_time = Instant::now() < deadline;
+            assert!(is_in_time, "no {wanted:?} on standard error: {:?}", self.errors.lock().unwrap());
             thread::sleep(Duration::from_millis(20));
         }
     }
