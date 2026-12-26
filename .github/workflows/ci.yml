@@ -21,8 +21,17 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt; rustup default stable
       - run: |
+          cargo test --locked --test e2e --no-run
           foreach ($round in 1..40) {
-            cargo test --locked --test e2e > out.txt 2>&1
-            if ($LASTEXITCODE -ne 0) { Get-Content out.txt | Select-String "panicked|FAILED|standard error" -Context 0,3; exit 1 }
+            $tests = Start-Process cargo -ArgumentList "test","--locked","--test","e2e" -NoNewWindow -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+            $null = $tests.Handle
+            $ended = $tests.WaitForExit(100000)
+            if (-not $ended -or $tests.ExitCode -ne 0) {
+              Write-Output "round $round ended: $ended"
+              Get-Content out.txt | Select-Object -Last 150
+              Get-Content err.txt | Select-Object -Last 400
+              Stop-Process -Name hearth-web,cargo -Force -ErrorAction SilentlyContinue
+              exit 1
+            }
             Write-Output "round $round passed"
           }

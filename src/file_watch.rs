@@ -38,6 +38,7 @@ impl FileWatch {
                 continue;
             };
             // Editors may remove the file for a moment while they save it.
+            eprintln!("watch {} {:?} known {:?}", path.display(), saved_at(path), self.known);
             if let Ok(saved) = saved_at(path)
                 && self.known != Some(saved)
             {

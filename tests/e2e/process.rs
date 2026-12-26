@@ -104,6 +104,7 @@ impl ServerProcess {
 fn collect_lines(source: impl Read + Send + 'static, target: Arc<Mutex<String>>) -> JoinHandle<()> {
     thread::spawn(move || {
         for line in BufReader::new(source).lines().map_while(Result::ok) {
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("DIAG {line}\n").as_bytes());
             target.lock().unwrap().push_str(&(line + "\n"));
         }
     })
