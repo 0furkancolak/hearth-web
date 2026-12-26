@@ -24,8 +24,10 @@ fn headers(entries: &[(HeaderName, &str)]) -> HeaderMap {
 
 #[test]
 fn etag_changes_with_time_and_length() {
+    // Windows counts file times in steps of 100 nanoseconds.
+    let smallest_step = Duration::from_nanos(if cfg!(windows) { 100 } else { 1 });
     let original = validators().etag;
-    assert_ne!(original, Validators::new(modified() + Duration::from_nanos(1), 5).etag);
+    assert_ne!(original, Validators::new(modified() + smallest_step, 5).etag);
     assert_ne!(original, Validators::new(modified(), 6).etag);
 }
 
