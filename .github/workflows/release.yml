@@ -29,7 +29,9 @@ jobs:
       - name: Check that the tag is the version in Cargo.toml
         if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+      # Not in Git Bash: on Windows it gives programs the right to read files that are closed to them.
       - run: cargo test --locked
+        shell: pwsh
       - name: Load the signing certificate
         if: runner.os == 'macOS'
         env:

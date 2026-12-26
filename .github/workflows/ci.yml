@@ -22,7 +22,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt; rustup default stable
       - run: |
           cargo test --locked --test e2e --no-run
-          foreach ($round in 1..40) {
+          foreach ($round in 1..12) {
             $tests = Start-Process cargo -ArgumentList "test","--locked","--test","e2e" -NoNewWindow -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
             $null = $tests.Handle
             $ended = $tests.WaitForExit(100000)

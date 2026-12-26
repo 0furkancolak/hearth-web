@@ -15,13 +15,27 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(2);
 
 pub struct FileWatch {
     settings: Option<PathBuf>,
-    /// When the settings in use were saved.
-    known: Option<SystemTime>,
+    /// The settings in use.
+    known: Option<Saved>,
+}
+
+/// The clock of Windows advances in steps of up to 16 ms, so two saves can carry the same time
+/// and only the content tells them apart.
+#[derive(PartialEq)]
+struct Saved {
+    at: SystemTime,
+    content: Vec<u8>,
+}
+
+impl Saved {
+    fn read(path: &Path) -> io::Result<Self> {
+        Ok(Self { at: fs::metadata(path)?.modified()?, content: fs::read(path)? })
+    }
 }
 
 impl FileWatch {
     pub fn listen(settings: Option<PathBuf>) -> io::Result<Self> {
-        let known = settings.as_deref().map(saved_at).transpose()?;
+        let known = settings.as_deref().map(Saved::read).transpose()?;
         Ok(Self { settings, known })
     }
 
@@ -38,17 +52,14 @@ impl FileWatch {
                 continue;
             };
             // Editors may remove the file for a moment while they save it.
-            eprintln!("watch {} {:?} known {:?}", path.display(), saved_at(path), self.known);
-            if let Ok(saved) = saved_at(path)
-                && self.known != Some(saved)
-            {
-                self.known = Some(saved);
+            let current = Saved::read(path).ok();
+            if current.is_some() && current != self.known {
+                self.known = current;
                 reloader.read_again(path);
             }
         }
     }
 }
 
-fn saved_at(path: &Path) -> io::Result<SystemTime> {
-    fs::metadata(path)?.modified()
-}
+#[cfg(test)]
+mod tests;
