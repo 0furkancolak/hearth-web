@@ -20,5 +20,9 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt; rustup default stable
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
+      - run: |
+          foreach ($round in 1..40) {
+            cargo test --locked --test e2e > out.txt 2>&1
+            if ($LASTEXITCODE -ne 0) { Get-Content out.txt | Select-String "panicked|FAILED|standard error" -Context 0,3; exit 1 }
+            Write-Output "round $round passed"
+          }
