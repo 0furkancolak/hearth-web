@@ -2,7 +2,6 @@ use std::{
     fs,
     io::{BufRead, BufReader, Write},
     net::{SocketAddr, TcpStream},
-    os::unix::fs::symlink,
     path::Path,
     time::{Duration, Instant},
 };
@@ -12,6 +11,7 @@ use tempfile::TempDir;
 
 use crate::{
     client::{connect, get, request_text, send},
+    links::symlink,
     server::{TestServer, config},
 };
 
@@ -84,7 +84,7 @@ fn pages_carry_the_script_and_nothing_is_cached() {
 fn changes_of_visible_files_are_announced() {
     let root = site();
     fs::create_dir(root.path().join("docs")).unwrap();
-    symlink("..", root.path().join("docs/circle")).unwrap();
+    symlink("..", root.path().join("docs/circle"));
     let server = start(root.path());
     let mut events = Events::open(server.address);
     let first = events.next().unwrap();

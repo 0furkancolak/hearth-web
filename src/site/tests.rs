@@ -1,10 +1,9 @@
-use std::{
-    fs, io::ErrorKind, os::unix::fs::symlink, path::Path, process::Command, sync::mpsc, thread,
-    time::Duration,
-};
+use std::{fs, path::Path};
+#[cfg(unix)]
+use std::{io::ErrorKind, process::Command, sync::mpsc, thread, time::Duration};
 
 use super::{Found, Site, content_type};
-use crate::{config::SiteOptions, request_path::RequestPath};
+use crate::{config::SiteOptions, links::symlink, request_path::RequestPath};
 
 fn is_served(site: &Site, url_path: &str) -> bool {
     matches!(site.find(&RequestPath::parse(url_path).unwrap()), Ok(Found::File(_)))
@@ -34,11 +33,11 @@ fn follows_only_symlinks_that_stay_inside() {
     fs::create_dir_all(root.join("docs")).unwrap();
     fs::write(root.join("docs/page.txt"), "page").unwrap();
     fs::write(parent.path().join("secret.txt"), "secret").unwrap();
-    symlink("docs/page.txt", root.join("inside")).unwrap();
-    symlink("../secret.txt", root.join("relative")).unwrap();
-    symlink(parent.path().join("secret.txt"), root.join("absolute")).unwrap();
-    symlink("..", root.join("up")).unwrap();
-    symlink("loop", root.join("loop")).unwrap();
+    symlink("docs/page.txt", root.join("inside"));
+    symlink("../secret.txt", root.join("relative"));
+    symlink(parent.path().join("secret.txt"), root.join("absolute"));
+    symlink("..", root.join("up"));
+    symlink("loop", root.join("loop"));
 
     let site = Site::open(&root, SiteOptions::default()).unwrap();
     assert!(is_served(&site, "/inside"));
@@ -72,6 +71,7 @@ fn refuses_secrets_inside_the_root_under_their_other_name() {
 }
 
 #[test]
+#[cfg(unix)]
 fn opening_a_fifo_fails_instead_of_waiting_for_a_writer() {
     let root = tempfile::tempdir().unwrap();
     assert!(Command::new("mkfifo").arg(root.path().join("fifo")).status().unwrap().success());

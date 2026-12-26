@@ -2,7 +2,6 @@ use std::{
     fs::{self, File},
     io::{Read, Write},
     net::SocketAddr,
-    os::unix::fs::symlink,
     process::{Command, Stdio},
     time::UNIX_EPOCH,
 };
@@ -12,6 +11,7 @@ use tempfile::TempDir;
 
 use crate::{
     client::{Response, get, send},
+    links::symlink,
     process::{ServerProcess, run_to_end},
     proxy::Upstream,
     settings::{start, workspace},
@@ -57,7 +57,7 @@ fn a_protected_directory_needs_the_password() {
     assert_eq!(send(address, "GET", "/admin/plan.html", &[AYSE]).text(), "plan");
     assert_eq!(status(address, "/admin/../index.html", &[]), 400);
 
-    server.signal(libc::SIGTERM);
+    server.stop();
     server.wait();
     let errors = server.stderr();
     assert!(errors.contains("warning: without TLS, passwords can be read"), "{errors}");
@@ -74,13 +74,13 @@ fn no_other_way_leads_to_protected_files() {
         rewrite = [{ from = '/shown/*', to = '/admin/*' }]",
     );
     let root = directory.path().join("one");
-    symlink("admin", root.join("link")).unwrap();
-    symlink("admin/plan.html", root.join("page.html")).unwrap();
-    symlink("admin/plan.html", root.join("404.html")).unwrap();
+    symlink("admin", root.join("link"));
+    symlink("admin/plan.html", root.join("page.html"));
+    symlink("admin/plan.html", root.join("404.html"));
     fs::write(root.join("open.txt"), "open").unwrap();
     // A stored copy only counts if it is not older, and the plan was written first.
     File::options().write(true).open(root.join("open.txt")).unwrap().set_modified(UNIX_EPOCH).unwrap();
-    symlink("admin/plan.html", root.join("open.txt.gz")).unwrap();
+    symlink("admin/plan.html", root.join("open.txt.gz"));
     fs::write(root.join("note.html"), "the plan").unwrap();
     let server = start(directory.path());
     let targets = [

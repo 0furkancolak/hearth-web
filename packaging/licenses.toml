@@ -28,6 +28,11 @@ crates = ["async-web-client *"]
 notice = "Copyright holder not stated. The source is published by FlorianUekermann on GitHub"
 source = "https://github.com/FlorianUekermann/async-web-client has no licence file"
 
+[[holder]]
+crates = ["windows *", "windows-*", "windows_*"]
+notice = "Copyright (c) Microsoft Corporation."
+source = "https://github.com/microsoft/windows-rs license-mit"
+
 # Notices that cargo-about does not know. A file is in the repository, or "crate version:path".
 
 [[extra]]

@@ -1,7 +1,8 @@
-use std::{fs, os::unix::fs::symlink};
+use std::fs;
 
 use crate::{
     client::{get, send},
+    links::symlink,
     process::{ServerProcess, run_to_end},
 };
 
@@ -31,7 +32,7 @@ fn a_404_page_outside_the_root_is_not_used() {
     let root = parent.path().join("site");
     fs::create_dir(&root).unwrap();
     fs::write(parent.path().join("secret"), "secret").unwrap();
-    symlink("../secret", root.join("404.html")).unwrap();
+    symlink("../secret", root.join("404.html"));
     let server = ServerProcess::start(&root, LOOPBACK, &[]);
     let response = get(server.address, "/missing");
     assert_eq!((response.status, response.body.as_slice()), (404, b"404 Not Found\n".as_slice()));
@@ -63,7 +64,7 @@ fn unusable_fallbacks_stop_the_start() {
     fs::create_dir_all(root.join("folder")).unwrap();
     fs::write(root.join(".env"), "").unwrap();
     fs::write(parent.path().join("secret"), "").unwrap();
-    symlink("../secret", root.join("link")).unwrap();
+    symlink("../secret", root.join("link"));
     for fallback in ["missing.html", "folder", "../secret", "link", ".env"] {
         let output = run_to_end(&root, &["--fallback", fallback]);
         assert_eq!(output.status.code(), Some(1), "{fallback}");
@@ -103,7 +104,7 @@ fn clean_urls_find_html_files_under_the_same_rules() {
         fs::write(root.join(name), name).unwrap();
     }
     fs::write(parent.path().join("secret.html"), "secret").unwrap();
-    symlink("../secret.html", root.join("leak.html")).unwrap();
+    symlink("../secret.html", root.join("leak.html"));
     let server = ServerProcess::start(&root, LOOPBACK, &["--clean-urls"]);
     let cases = [
         ("/about", 200, "about.html"),

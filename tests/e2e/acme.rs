@@ -2,7 +2,6 @@ use std::{
     fs,
     io::{Read, Write},
     net::{SocketAddr, TcpListener},
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::Arc,
@@ -19,6 +18,7 @@ use tokio_rustls::rustls::{
 use crate::{
     client::PATIENCE,
     process::ServerProcess,
+    system::assert_private,
     tls::{get_over_tls, open_tls},
 };
 
@@ -92,12 +92,11 @@ fn a_failing_acme_server_is_reported_and_does_not_block_shutdown() {
     let url = format!("https://localhost:{}/dir", acme.port());
     let mut server = fixture.start("127.0.0.1:0".parse().unwrap(), &url);
     server.wait_for_error("error: acme:");
-    server.signal(libc::SIGTERM);
+    server.stop();
     assert!(server.wait().success());
     let errors = server.stderr();
     assert!(errors.contains("error: acme:") && errors.contains("500"), "{errors}");
-    let cache_mode = fs::metadata(fixture.path("cache")).unwrap().permissions().mode();
-    assert_eq!(cache_mode & 0o777, 0o700);
+    assert_private(&fixture.path("cache"));
 }
 
 const NINETY_DAYS: Duration = Duration::from_secs(90 * 24 * 60 * 60);
@@ -167,7 +166,7 @@ fn pebble_config(
     validation: SocketAddr,
     validity: Duration,
 ) -> String {
-    let files = files.display();
+    let files = files.to_str().unwrap().replace('\\', "/");
     let (tls_port, validity) = (validation.port(), validity.as_secs());
     format!(
         r#"{{"pebble": {{
@@ -195,7 +194,7 @@ fn obtains_and_reuses_a_certificate_from_pebble() {
     let mut server = fixture.start(listen, &pebble.url());
     server.wait_for_output("acme: certificate saved");
     assert_eq!(get_over_tls(server.address, "localhost", "/", &root).body, b"secure");
-    server.signal(libc::SIGTERM);
+    server.stop();
     assert!(server.wait().success());
 
     let mut restarted = fixture.start(listen, &pebble.url());

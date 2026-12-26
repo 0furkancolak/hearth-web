@@ -1,10 +1,13 @@
-use std::{fs, os::unix::fs::symlink, path::Path, process::Command};
+use std::fs;
+#[cfg(unix)]
+use std::{path::Path, process::Command};
 
 use hearth_web::config::HiddenFiles;
 use tempfile::TempDir;
 
 use crate::{
     client::{get, send},
+    links::symlink,
     server::{TestServer, config},
 };
 
@@ -21,6 +24,7 @@ fn site() -> TempDir {
     root
 }
 
+#[cfg(unix)]
 fn make_fifo(path: &Path) {
     assert!(Command::new("mkfifo").arg(path).status().unwrap().success());
 }
@@ -74,6 +78,7 @@ fn head_sends_headers_only() {
 #[test]
 fn missing_paths_are_not_found() {
     let root = site();
+    #[cfg(unix)]
     make_fifo(&root.path().join("fifo"));
     let long_name = format!("/{}", "a".repeat(5000));
     let server = TestServer::serving(root.path());
@@ -98,8 +103,8 @@ fn paths_and_symlinks_cannot_leave_the_root() {
     let root = parent.path().join("site");
     fs::create_dir(&root).unwrap();
     fs::write(parent.path().join("secret.txt"), "secret").unwrap();
-    symlink("../secret.txt", root.join("link")).unwrap();
-    symlink(parent.path(), root.join("up")).unwrap();
+    symlink("../secret.txt", root.join("link"));
+    symlink(parent.path(), root.join("up"));
     let server = TestServer::serving(&root);
     for target in
         ["/../secret.txt", "/%2e%2e/secret.txt", "/..%2fsecret.txt", "/%2e%2e%2fsecret.txt", "/a%00"]
@@ -193,6 +198,33 @@ fn hidden_files_need_an_explicit_option() {
     for target in hidden {
         assert_eq!(get(server.address, target).status, 200, "{target}");
     }
+}
+
+/// Each of these would open a file under a name that the other checks do not know.
+#[test]
+#[cfg(windows)]
+fn other_spellings_of_windows_are_missing() {
+    let root = site();
+    fs::create_dir(root.path().join(".git")).unwrap();
+    fs::write(root.path().join(".git/config"), "SECRET").unwrap();
+    let server = TestServer::serving(root.path());
+    let absolute = root.path().join("digits.txt").to_str().unwrap().replace('\\', "%5C");
+    let targets = [
+        "/digits.txt::$DATA",
+        "/digits.txt.",
+        "/digits.txt%20",
+        "/docs%5Cindex.html",
+        "/..%5Csecret.txt",
+        "/docs::$INDEX_ALLOCATION/",
+        "/GIT~1/config",
+        "/NUL",
+        "/CON",
+        &format!("/{absolute}"),
+    ];
+    for target in targets {
+        assert_eq!(get(server.address, target).status, 404, "{target}");
+    }
+    assert_eq!(get(server.address, "/DIGITS.TXT").text(), TEXT);
 }
 
 #[test]

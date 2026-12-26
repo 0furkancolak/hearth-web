@@ -52,7 +52,7 @@ fn closing_the_terminal_stops_a_server_with_a_settings_file() {
     command.arg("--config").arg(directory.path().join("hearth.toml"));
     terminal.control(&mut command);
     let mut server = ServerProcess::spawn(&mut command);
-    server.signal(libc::SIGHUP);
+    server.ask_for_reload();
     server.wait_for_output("again");
     assert_eq!(get(server.address, "/").text(), "one");
     drop(terminal.window);

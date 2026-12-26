@@ -2,7 +2,6 @@ use std::{
     fs,
     fs::File,
     io::{Read, Write},
-    os::unix::fs::symlink,
     time::{Duration, SystemTime},
 };
 
@@ -14,6 +13,7 @@ use hearth_web::config::Precompressed;
 
 use crate::{
     client::{Response, connect, get, request_text, send},
+    links::symlink,
     server::{TestServer, config},
 };
 
@@ -149,7 +149,7 @@ fn stored_copies_are_sent_only_when_current_and_accepted() {
         .set_modified(SystemTime::now() - Duration::from_secs(60))
         .unwrap();
     fs::write(parent.path().join("secret"), "secret").unwrap();
-    symlink("../secret", root.join("leak.js.gz")).unwrap();
+    symlink("../secret", root.join("leak.js.gz"));
 
     let mut config = config(&root);
     config.sites[0].files.precompressed = Precompressed::Prefer;

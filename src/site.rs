@@ -2,7 +2,6 @@ use std::{
     fs::File,
     hash::{DefaultHasher, Hash, Hasher},
     io::{self, ErrorKind},
-    os::unix::fs::MetadataExt as _,
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -10,7 +9,7 @@ use std::{
 use anyhow::{Context, ensure};
 use cap_std::{
     ambient_authority,
-    fs::{Dir, DirEntry, Metadata, MetadataExt, OpenOptions, OpenOptionsExt},
+    fs::{Dir, DirEntry, Metadata},
 };
 
 use hyper::{HeaderMap, header::HeaderValue};
@@ -20,6 +19,7 @@ use crate::{
     conditional::Validators,
     config::{CleanUrls, Directories, HiddenFiles, Precompressed, SiteOptions},
     listing::{Entry, Listing},
+    platform::{FileIdentity, can_name_a_file, never_blocking, plain_spelling},
     request_path::RequestPath,
     send_file::requested_encoding,
 };
@@ -83,19 +83,12 @@ impl Found {
     }
 }
 
-/// Tells files apart regardless of the names that lead to them.
-#[derive(Clone, Copy, PartialEq)]
-pub struct FileIdentity {
-    device: u64,
-    inode: u64,
-}
-
 impl Site {
     pub fn open(root: &Path, options: SiteOptions) -> anyhow::Result<Self> {
         let describe = || format!("cannot serve {}", root.display());
         let mut site = Self {
             directory: Dir::open_ambient_dir(root, ambient_authority()).with_context(describe)?,
-            root: root.canonicalize().with_context(describe)?,
+            root: plain_spelling(root.canonicalize().with_context(describe)?),
             hidden_files: options.hidden_files,
             directories: options.directories,
             fallback: None,
@@ -132,7 +125,9 @@ impl Site {
         // Compared by identity, because macOS shows `/Users` as `/System/Volumes/Data/Users` too.
         let root = self.file_identity(Path::new("."))?;
         ensure!(
-            !resolved.ancestors().any(|directory| identity_of(directory).is_ok_and(|found| found == root)),
+            !resolved
+                .ancestors()
+                .any(|directory| FileIdentity::of_path(directory).is_ok_and(|found| found == root)),
             "{} is inside the served directory; move it elsewhere",
             secret.display()
         );
@@ -169,8 +164,7 @@ impl Site {
     }
 
     pub fn file_identity(&self, path: &Path) -> io::Result<FileIdentity> {
-        let metadata = self.directory.metadata(path)?;
-        Ok(FileIdentity { device: metadata.dev(), inode: metadata.ino() })
+        FileIdentity::beneath(&self.directory, path)
     }
 
     /// The file itself and the directories around it up to the root, with symlinks resolved.
@@ -209,7 +203,8 @@ impl Site {
     }
 
     fn is_refused(&self, request: &RequestPath) -> bool {
-        self.hidden_files == HiddenFiles::Refuse && request.is_hidden()
+        let is_hidden = self.hidden_files == HiddenFiles::Refuse && request.is_hidden();
+        is_hidden || !request.segments().iter().all(|name| can_name_a_file(name))
     }
 
     fn look_up(&self, request: &RequestPath) -> io::Result<Found> {
@@ -330,21 +325,14 @@ impl Site {
     }
 
     /// A path can turn into a FIFO after it was checked, and a plain open would then wait
-    /// forever for a writer. Regular files are unaffected by `O_NONBLOCK`.
+    /// forever for a writer.
     fn open_without_blocking(&self, path: &Path) -> io::Result<File> {
-        let mut options = OpenOptions::new();
-        options.read(true).custom_flags(libc::O_NONBLOCK);
-        let file = self.directory.open_with(path, &options)?.into_std();
+        let file = self.directory.open_with(path, never_blocking().read(true))?.into_std();
         if !file.metadata()?.is_file() {
             return Err(ErrorKind::NotFound.into());
         }
         Ok(file)
     }
-}
-
-fn identity_of(path: &Path) -> io::Result<FileIdentity> {
-    let metadata = path.metadata()?;
-    Ok(FileIdentity { device: metadata.dev(), inode: metadata.ino() })
 }
 
 fn hash_file(path: &RequestPath, metadata: &Metadata) -> u64 {

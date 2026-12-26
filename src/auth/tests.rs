@@ -1,7 +1,7 @@
-use std::{fs, os::unix::fs::symlink, path::Path};
+use std::{fs, path::Path};
 
 use super::{AuthSettings, Guard, hash_password};
-use crate::{config::SiteOptions, request_path::RequestPath, site::Site};
+use crate::{config::SiteOptions, links::symlink, request_path::RequestPath, site::Site};
 
 /// A guard for `/` and `/Admin` and whether each path is under the more specific rule.
 fn guard(directory: &Path) -> Guard {
@@ -39,8 +39,8 @@ fn files_are_judged_by_where_they_really_are() {
     fs::create_dir_all(root.join("docs/Admin")).unwrap();
     fs::write(root.join("docs/Admin/secret"), "").unwrap();
     fs::write(root.join("open"), "").unwrap();
-    symlink("docs/Admin", root.join("shortcut")).unwrap();
-    symlink("docs/Admin/secret", root.join("link")).unwrap();
+    symlink("docs/Admin", root.join("shortcut"));
+    symlink("docs/Admin/secret", root.join("link"));
     let site = Site::open(&root, SiteOptions::default()).unwrap();
     let depth =
         |file| guard.rule_for_file(&site, Path::new(file)).unwrap().map_or(0, |rule| rule.segments.len());

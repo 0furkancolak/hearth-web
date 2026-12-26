@@ -11,6 +11,7 @@ use crate::{
     config::{Config, TlsMode},
     log,
     router::Router,
+    settings::Settings,
 };
 
 /// The router in use. Requests that already started finish with the one they began with.
@@ -91,6 +92,18 @@ pub struct Reloader {
 impl Reloader {
     pub fn reopen_log(&self) {
         self.access_log.reopen();
+    }
+
+    #[cfg(windows)]
+    pub fn reopen_moved_log(&self) {
+        self.access_log.reopen_if_moved();
+    }
+
+    pub fn read_again(&self, settings: &Path) {
+        match Settings::read(settings).and_then(|config| self.apply(config)) {
+            Ok(()) => log::info(format_args!("read {} again", settings.display())),
+            Err(error) => log::error(format_args!("keeping the current settings: {error:#}")),
+        }
     }
 
     /// Replaces the sites, or changes nothing if the new ones cannot be used.

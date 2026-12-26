@@ -1,4 +1,4 @@
-use std::{fs::DirBuilder, io, os::unix::fs::DirBuilderExt, path::Path, sync::Arc};
+use std::{io, path::Path, sync::Arc};
 
 use anyhow::Context;
 use futures_util::StreamExt;
@@ -8,19 +8,14 @@ use tokio_rustls::rustls::{ClientConfig, RootCertStore, ServerConfig};
 use crate::{
     config::AcmeOptions,
     log,
+    platform::create_private_directory,
     tls::{self, crypto_provider, read_certificates},
 };
-
-const OWNER_ONLY: u32 = 0o700;
 
 pub type State = AcmeState<io::Error, io::Error>;
 
 pub fn create_cache_directory(path: &Path) -> anyhow::Result<()> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(OWNER_ONLY)
-        .create(path)
-        .with_context(|| format!("cannot create ACME cache {}", path.display()))
+    create_private_directory(path).with_context(|| format!("cannot create ACME cache {}", path.display()))
 }
 
 /// Prepares certificate management. No request is made until [`drive`] runs.

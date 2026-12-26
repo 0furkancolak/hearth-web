@@ -8,6 +8,7 @@ mod compression;
 mod files;
 mod http2;
 mod limits;
+mod links;
 mod listing;
 mod live_reload;
 mod pages;
@@ -17,5 +18,7 @@ mod redirect;
 mod reload;
 mod server;
 mod settings;
+mod system;
+#[cfg(unix)]
 mod terminal;
 mod tls;

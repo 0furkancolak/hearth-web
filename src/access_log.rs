@@ -4,8 +4,7 @@ use std::{
     fs::File,
     io::{self, Write},
     net::IpAddr,
-    os::unix::fs::OpenOptionsExt,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, Mutex, PoisonError},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -15,10 +14,9 @@ use clap::ValueEnum;
 use hyper::Request;
 use serde::{Deserialize, Serialize};
 
-use crate::{log, router::requested_authority};
-
-/// Visitors' addresses are nobody else's business.
-const FILE_MODE: u32 = 0o600;
+#[cfg(windows)]
+use crate::platform::FileIdentity;
+use crate::{log, platform::open_private_log, router::requested_authority};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, ValueEnum)]
 #[serde(rename_all = "lowercase")]
@@ -54,7 +52,8 @@ struct State {
 impl AccessLog {
     pub fn open(options: AccessLogOptions) -> anyhow::Result<Self> {
         let open = |path: PathBuf| {
-            let file = append_to(&path).with_context(|| format!("cannot write to {}", path.display()))?;
+            let file =
+                open_private_log(&path).with_context(|| format!("cannot write to {}", path.display()))?;
             anyhow::Ok(LogFile { path, state: Mutex::new(State { file, has_failed: false }) })
         };
         Ok(Self { format: options.format, file: options.file.map(open).transpose()? })
@@ -65,11 +64,24 @@ impl AccessLog {
         let Some(log) = &self.file else {
             return;
         };
-        match append_to(&log.path) {
+        match open_private_log(&log.path) {
             Ok(file) => {
                 *log.state.lock().unwrap_or_else(PoisonError::into_inner) = State { file, has_failed: false }
             }
             Err(error) => log::error(format_args!("cannot reopen {}: {error}", log.path.display())),
+        }
+    }
+
+    /// Notices a rotation without being told, because Windows has no signal for it.
+    #[cfg(windows)]
+    pub fn reopen_if_moved(&self) {
+        let Some(log) = &self.file else {
+            return;
+        };
+        let written = FileIdentity::of(&log.state.lock().unwrap_or_else(PoisonError::into_inner).file);
+        let expected = FileIdentity::of_path(&log.path);
+        if written.ok() != expected.ok() {
+            self.reopen();
         }
     }
 
@@ -97,10 +109,6 @@ impl LogFile {
         }
         state.has_failed = outcome.is_err();
     }
-}
-
-fn append_to(path: &Path) -> io::Result<File> {
-    File::options().append(true).create(true).mode(FILE_MODE).open(path)
 }
 
 /// What is known about a request. The query is left out because it may carry tokens.

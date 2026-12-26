@@ -10,7 +10,7 @@ use std::{
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio_util::sync::CancellationToken;
 
-use crate::{log, reload::Reloader, settings::Settings};
+use crate::reload::Reloader;
 
 const TERMINAL: &str = "/dev/tty";
 
@@ -18,32 +18,25 @@ pub struct Hangups {
     signal: Signal,
     /// Whether losing the terminal means that the user is gone.
     depends_on_terminal: bool,
+    settings: Option<PathBuf>,
 }
 
 impl Hangups {
-    pub fn listen() -> io::Result<Self> {
+    pub fn listen(settings: Option<PathBuf>) -> io::Result<Self> {
         // Checked before the handler below replaces what `nohup` set up.
         let depends_on_terminal = has_terminal() && !is_ignored();
-        Ok(Self { signal: signal(SignalKind::hangup())?, depends_on_terminal })
+        Ok(Self { signal: signal(SignalKind::hangup())?, depends_on_terminal, settings })
     }
 
     /// Reads the settings again on every signal until the terminal is gone.
-    pub async fn follow(
-        mut self,
-        reloader: Reloader,
-        settings: Option<PathBuf>,
-        shutdown: CancellationToken,
-    ) {
+    pub async fn follow(mut self, reloader: Reloader, shutdown: CancellationToken) {
         while self.signal.recv().await.is_some() {
             if self.depends_on_terminal && !has_terminal() {
                 return shutdown.cancel();
             }
             reloader.reopen_log();
-            if let Some(path) = &settings {
-                match Settings::read(path).and_then(|config| reloader.apply(config)) {
-                    Ok(()) => log::info(format_args!("read {} again", path.display())),
-                    Err(error) => log::error(format_args!("keeping the current settings: {error:#}")),
-                }
+            if let Some(path) = &self.settings {
+                reloader.read_again(path);
             }
         }
     }

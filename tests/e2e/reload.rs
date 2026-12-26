@@ -1,4 +1,6 @@
-use std::{fs, io::Read, path::Path};
+#[cfg(unix)]
+use std::io::Read;
+use std::{fs, path::Path};
 
 use crate::{
     client::get,
@@ -12,7 +14,7 @@ fn change_settings(directory: &Path, sites: &str) {
 
 /// Asks for new settings and waits until they are in use.
 fn reload(server: &mut ServerProcess) {
-    server.signal(libc::SIGHUP);
+    server.ask_for_reload();
     server.wait_for_output("again");
 }
 
@@ -35,7 +37,7 @@ fn broken_settings_are_reported_and_ignored() {
     let directory = workspace("[[site]]\nroot = 'one'\n");
     let server = start(directory.path());
     change_settings(directory.path(), "[[site]]\nroot = 'missing'\n");
-    server.signal(libc::SIGHUP);
+    server.ask_for_reload();
     server.wait_for_error("keeping the current settings");
     assert_eq!(get(server.address, "/").text(), "one");
 }
@@ -47,7 +49,7 @@ fn a_new_root_must_not_contain_files_that_are_in_use() {
     let server = start(directory.path());
     // The new settings alone would be fine, but the running server still writes there.
     change_settings(directory.path(), "[[site]]\nroot = 'logs'\nlist = true\n");
-    server.signal(libc::SIGHUP);
+    server.ask_for_reload();
     server.wait_for_error("is inside the served directory");
     assert_eq!(get(server.address, "/").text(), "one");
 }
@@ -63,10 +65,11 @@ fn changes_that_need_a_restart_are_mentioned() {
 }
 
 #[test]
+#[cfg(unix)]
 fn without_a_file_to_read_again_the_signal_ends_the_server() {
     let root = tempfile::tempdir().unwrap();
     let mut server = ServerProcess::start(root.path(), "127.0.0.1:0", &[]);
-    server.signal(libc::SIGHUP);
+    server.ask_for_reload();
     assert!(!server.wait().success());
     let mut rest = String::new();
     server.stdout.take().unwrap().read_to_string(&mut rest).unwrap();

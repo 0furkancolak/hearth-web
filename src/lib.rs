@@ -14,11 +14,16 @@ mod conditional;
 pub mod config;
 mod connection;
 mod endpoint;
+#[cfg(unix)]
 pub mod file_limit;
-pub mod hangup;
+#[cfg(windows)]
+mod file_watch;
+#[cfg(unix)]
+mod hangup;
 mod listing;
 mod live_reload;
 pub mod log;
+mod platform;
 pub mod proxy;
 mod range;
 mod redirect;
@@ -35,3 +40,12 @@ mod site;
 mod tls;
 mod virtual_host;
 mod welcome;
+
+#[cfg(windows)]
+pub use file_watch::FileWatch as ReloadRequests;
+#[cfg(unix)]
+pub use hangup::Hangups as ReloadRequests;
+
+#[cfg(test)]
+#[path = "../tests/e2e/links.rs"]
+mod links;

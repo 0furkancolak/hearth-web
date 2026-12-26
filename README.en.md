@@ -14,7 +14,20 @@ A small command line program that serves a directory over HTTP or HTTPS.
 
 ## Install
 
-Download a package from the [releases](https://github.com/0furkancolak/hearth-web/releases): `.zip` for Macs with Apple Silicon, `.tar.gz` for Linux (x86-64, glibc 2.35 or newer). If the package was not notarized, macOS blocks the program at first; `xattr -d com.apple.quarantine hearth-web` allows it.
+**macOS and Linux**, with [Homebrew](https://brew.sh). The Mac package runs on Apple Silicon and Intel:
+
+```sh
+brew install 0furkancolak/tap/hearth-web
+```
+
+**Windows**, with [Scoop](https://scoop.sh):
+
+```powershell
+scoop bucket add 0furkancolak https://github.com/0furkancolak/scoop-bucket
+scoop install hearth-web
+```
+
+Download a package from the [releases](https://github.com/0furkancolak/hearth-web/releases): `.zip` for macOS (Apple Silicon and Intel) and Windows (x86-64), `.tar.gz` for Linux (x86-64, glibc 2.35 or newer). The Mac package is signed and approved by Apple. The Windows package is not signed, so Windows warns when a copy downloaded by hand is opened.
 
 Building from source needs Rust 1.88 or newer and a C compiler:
 
@@ -46,8 +59,13 @@ $ hearth-web site --listen 0.0.0.0:443 --acme-domain example.com --acme-cache ~/
 ## Limits
 
 - Built from source and tried on macOS 27.3 (Apple M4), on `127.0.0.1` and `::1` only. Not tried there: `--lan`, ports below 1024, the release package, `cargo install`, and `--open` with a real browser.
+- On Windows the tests run on a Windows Server 2022 machine of GitHub, but nobody has used the program there by hand. Stopping is tested with Ctrl+Break; Ctrl+C, closing the window, `--open` with a real browser and typing a hidden password are not.
+- Windows has no SIGHUP. There the settings are read again within seconds after the file was saved, and a log file that was moved away is replaced.
+- Windows PowerShell 5.1 writes UTF-16 with `>>`, which the password file must not be. Use the Command Prompt or PowerShell 7 for `hash-password`.
+- On Windows, names that reach a file under another spelling get 404: `a.txt::$DATA`, a dot or space at the end, `NUL`, and short names such as `GIT~1`, even if a file is really called that.
+- The Intel half of the Mac package was tried with Rosetta, not on a real Intel Mac.
 - ACME was tested against a local Pebble server on Linux and a simple local fake server on macOS, not against Let's Encrypt.
-- Redirect, rewrite, header and proxy rules are case-sensitive, while macOS finds a file under any spelling. Password and hidden file rules hold for every spelling.
+- Redirect, rewrite, header and proxy rules are case-sensitive, while macOS and Windows find a file under any spelling. Password and hidden file rules hold for every spelling.
 - No HTTP/3, no unencrypted HTTP/2, no wildcard certificates.
 - The reverse proxy connects to `http://` services only and does not balance load.
 - Requests for several ranges at once get the whole file.

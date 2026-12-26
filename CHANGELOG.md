@@ -1,8 +1,14 @@
 # Changelog
 
+## 0.1.1
+
+- The Mac package also runs on Macs with an Intel processor.
+- Package for Windows (x86_64). There, saving the settings file takes the place of SIGHUP.
+- Installation with Homebrew and Scoop.
+
 ## 0.1.0
 
-First version, not released yet.
+First version.
 
 - Static files with content types, `ETag`, `Last-Modified`, conditional requests and single byte ranges
 - Paths and symlinks cannot leave the served directory; names that start with a dot are refused by default

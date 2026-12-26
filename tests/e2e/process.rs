@@ -9,7 +9,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::client::{PATIENCE, connect, get};
+#[cfg(unix)]
+use crate::client::connect;
+use crate::{
+    client::{PATIENCE, get},
+    system,
+};
 
 /// The real binary, killed when dropped so that a failing test leaves no process behind.
 pub struct ServerProcess {
@@ -36,6 +41,7 @@ impl ServerProcess {
     }
 
     pub fn spawn(command: &mut Command) -> Self {
+        system::prepare(command);
         let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let mut stdout = BufReader::new(child.stdout.take().unwrap());
         let errors = Arc::default();
@@ -46,10 +52,12 @@ impl ServerProcess {
         Self { child, stdout: Some(stdout), address, errors, error_collector }
     }
 
-    pub fn signal(&self, signal: libc::c_int) {
-        let pid = libc::pid_t::try_from(self.child.id()).unwrap();
-        // SAFETY: `kill` takes no pointers and the child is not reaped yet, so the pid is still ours.
-        assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
+    pub fn stop(&self) {
+        system::terminate(self.child.id());
+    }
+
+    pub fn ask_for_reload(&self) {
+        system::ask_for_reload(self.child.id());
     }
 
     pub fn wait(&mut self) -> ExitStatus {
@@ -114,9 +122,9 @@ pub fn run_to_end(root: &Path, arguments: &[&str]) -> Output {
 #[test]
 fn stops_cleanly_on_signals() {
     let root = tempfile::tempdir().unwrap();
-    for signal in [libc::SIGINT, libc::SIGTERM] {
+    for request_stop in system::STOP_REQUESTS {
         let mut server = ServerProcess::start(root.path(), "127.0.0.1:0", &[]);
-        server.signal(signal);
+        request_stop(server.child.id());
         assert!(server.wait().success());
     }
 }
@@ -127,7 +135,7 @@ fn logs_requests_without_their_query() {
     fs::write(root.path().join("a.txt"), "a").unwrap();
     let mut server = ServerProcess::start(root.path(), "127.0.0.1:0", &[]);
     get(server.address, "/a.txt?token=hunter2");
-    server.signal(libc::SIGTERM);
+    server.stop();
     server.wait();
     let mut log = String::new();
     server.stdout.take().unwrap().read_to_string(&mut log).unwrap();
@@ -191,7 +199,7 @@ fn warns_once_when_all_connections_are_taken() {
     for _ in 0..5 {
         assert_eq!(get(server.address, "/").status, 404);
     }
-    server.signal(libc::SIGTERM);
+    server.stop();
     server.wait();
     let errors = server.stderr();
     assert_eq!(errors.matches("warning: all 1 connections are in use").count(), 1, "{errors}");
@@ -212,14 +220,16 @@ fn writes_json_to_a_log_file_outside_the_root() {
     let arguments = ["--log-format", "json", "--access-log", file.to_str().unwrap()];
     let mut server = ServerProcess::start(&root, "127.0.0.1:0", &arguments);
     get(server.address, "/a.txt?token=hunter2");
-    server.signal(libc::SIGTERM);
+    server.stop();
     server.wait();
+    system::assert_private(&file);
     let entry: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!((&entry["path"], &entry["bytes"]), (&"/a.txt".into(), &5.into()));
     assert_eq!((&entry["host"], &entry["protocol"]), (&"localhost".into(), &"HTTP/1.1".into()));
 }
 
 #[test]
+#[cfg(unix)]
 fn serves_more_visitors_than_the_initial_file_limit_allows() {
     const FEW_FILES: &str = "ulimit -S -n 32 && exec \"$0\" \"$@\"";
     let root = tempfile::tempdir().unwrap();

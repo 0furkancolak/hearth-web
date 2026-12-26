@@ -1,18 +1,18 @@
 use std::{
     fs,
     io::BufRead,
-    os::unix::fs::PermissionsExt,
     path::Path,
     process::{Command, Output},
+};
+#[cfg(unix)]
+use std::{
     thread,
     time::{Duration, Instant},
 };
 
-use crate::{
-    client::{PATIENCE, get},
-    process::ServerProcess,
-    settings::workspace,
-};
+#[cfg(unix)]
+use crate::client::PATIENCE;
+use crate::{client::get, process::ServerProcess, settings::workspace};
 
 fn run(arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_hearth-web")).args(arguments).output().unwrap()
@@ -75,15 +75,19 @@ fn lan_is_reachable_and_announced_only_on_request() {
     // A computer without a network gets a warning instead, so only the first line is certain.
     let private = ServerProcess::start(root.path(), "127.0.0.1:0", &[]);
     assert!(private.address.ip().is_loopback());
-    server.signal(libc::SIGTERM);
+    server.stop();
     assert!(server.wait().success());
     let lines: Vec<_> = server.stdout.take().unwrap().lines().map(Result::unwrap).collect();
     let announces = lines.iter().any(|line| line.contains("everyone on this network can open http://"));
     assert!(announces || server.stderr().contains("does not seem to be on a network"), "{lines:?}");
 }
 
+/// On Windows the opener is not looked up in `PATH`, so a unit test checks its arguments instead.
 #[test]
+#[cfg(unix)]
 fn open_hands_a_reachable_url_to_the_system() {
+    use std::os::unix::fs::PermissionsExt;
+
     let directory = tempfile::tempdir().unwrap();
     let opened = directory.path().join("opened");
     for name in ["open", "xdg-open"] {

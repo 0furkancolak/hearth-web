@@ -1,6 +1,6 @@
-use std::{fs, os::unix::fs::symlink};
+use std::fs;
 
-use crate::{client::get, process::ServerProcess};
+use crate::{client::get, links::symlink, process::ServerProcess};
 
 const LOOPBACK: &str = "127.0.0.1:0";
 
@@ -19,27 +19,42 @@ fn directories_are_listed_only_on_request() {
     assert_eq!(get(with.address, "/").body, b"home");
 }
 
-#[test]
-fn listed_names_cannot_inject_markup_or_schemes() {
+/// Lists a directory with such files and follows every link.
+fn listing_of(directory_name: &str, names: &[&str]) -> String {
     let root = tempfile::tempdir().unwrap();
-    let names = ["<img src=x onerror=alert(1)>", "\"quoted\" & 'more'", "javascript:alert(1)", "50% ç?#.txt"];
-    let directory = root.path().join("<b>");
+    let directory = root.path().join(directory_name);
     fs::create_dir(&directory).unwrap();
     for name in names {
         fs::write(directory.join(name), name).unwrap();
     }
+    let url: String = directory_name.bytes().map(|byte| format!("%{byte:02X}")).collect();
     let server = ServerProcess::start(root.path(), LOOPBACK, &["--list"]);
-    let page = get(server.address, "/%3Cb%3E/").text();
-    for forbidden in ["<img", "<b>", "href=\"javascript:", "\"quoted\""] {
-        assert!(!page.contains(forbidden), "{forbidden} in {page}");
-    }
+    let page = get(server.address, &format!("/{url}/")).text();
     let links: Vec<&str> =
         page.split("href=\"").skip(1).map(|rest| rest.split('"').next().unwrap()).collect();
     assert_eq!(links.len(), names.len() + 1, "one link per file and one to the parent");
     for link in links.iter().filter(|link| **link != "../") {
-        let body = get(server.address, &format!("/%3Cb%3E/{link}")).body;
+        let body = get(server.address, &format!("/{url}/{link}")).body;
         assert!(names.contains(&std::str::from_utf8(&body).unwrap()), "{link}");
     }
+    page
+}
+
+#[test]
+#[cfg(unix)]
+fn listed_names_cannot_inject_markup_or_schemes() {
+    let names = ["<img src=x onerror=alert(1)>", "\"quoted\" & 'more'", "javascript:alert(1)", "50% ç?#.txt"];
+    let page = listing_of("<b>", &names);
+    for forbidden in ["<img", "<b>", "href=\"javascript:", "\"quoted\""] {
+        assert!(!page.contains(forbidden), "{forbidden} in {page}");
+    }
+}
+
+/// Windows allows no names with `<`, `>`, `"`, `:` or `?`.
+#[test]
+fn listed_names_are_escaped() {
+    let page = listing_of("a & b", &["&lt;b&gt; & 'more'", "50% ç#.txt"]);
+    assert!(page.contains("&amp;lt;b&amp;gt; &amp; "), "{page}");
 }
 
 #[test]
@@ -49,7 +64,7 @@ fn hidden_files_and_links_out_of_the_root_are_not_listed() {
     fs::create_dir_all(root.join("docs")).unwrap();
     fs::create_dir(root.join(".git")).unwrap();
     fs::write(root.join(".env"), "").unwrap();
-    symlink("..", root.join("outside")).unwrap();
+    symlink("..", root.join("outside"));
     let server = ServerProcess::start(&root, LOOPBACK, &["--list"]);
     let page = get(server.address, "/").text();
     assert!(page.contains("docs/"));
