@@ -32,6 +32,8 @@ scoop bucket add 0furkancolak https://github.com/0furkancolak/scoop-bucket
 scoop install hearth-web
 ```
 
+Kurulum dosyaları [son sürümün sayfasında](https://github.com/0furkancolak/hearth-web/releases/latest): Windows için `-setup.exe`, Debian ve Ubuntu için `.deb`. Windows dosyası imzasız olduğu için ilk açılışta uyarı çıkar.
+
 **Paketten:** [Releases](https://github.com/0furkancolak/hearth-web/releases) sayfasından sisteminize uygun paketi indirebilirsiniz. Mac (Apple Silicon ve Intel) ve Windows (x86-64) için `.zip`, Linux (x86-64, glibc 2.35 veya üstü) için `.tar.gz` vardır.
 
 ```console
@@ -280,4 +282,4 @@ $ PEBBLE=~/go/bin/pebble cargo test -- --ignored
 
 ## Lisans
 
-[MIT](LICENSE). Kullanılan kütüphanelerin lisansları [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) dosyasındadır. Güvenlik sorunlarını [SECURITY.md](SECURITY.md) dosyasında anlatıldığı gibi bildirebilirsiniz. Değişiklikler [CHANGELOG.md](CHANGELOG.md) dosyasındadır.
+[Apache-2.0](LICENSE). Kullanılan kütüphanelerin lisansları [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) dosyasındadır. Güvenlik sorunlarını [SECURITY.md](SECURITY.md) dosyasında anlatıldığı gibi bildirebilirsiniz. Değişiklikler [CHANGELOG.md](CHANGELOG.md) dosyasındadır.

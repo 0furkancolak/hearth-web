@@ -27,6 +27,8 @@ scoop bucket add 0furkancolak https://github.com/0furkancolak/scoop-bucket
 scoop install hearth-web
 ```
 
+Installers are on [the page of the latest release](https://github.com/0furkancolak/hearth-web/releases/latest): `-setup.exe` for Windows, `.deb` for Debian and Ubuntu. The Windows file is not signed, so Windows warns when it is opened.
+
 Download a package from the [releases](https://github.com/0furkancolak/hearth-web/releases): `.zip` for macOS (Apple Silicon and Intel) and Windows (x86-64), `.tar.gz` for Linux (x86-64, glibc 2.35 or newer). The Mac package is signed and approved by Apple. The Windows package is not signed, so Windows warns when a copy downloaded by hand is opened.
 
 Building from source needs Rust 1.88 or newer and a C compiler:
@@ -73,4 +75,4 @@ $ hearth-web site --listen 0.0.0.0:443 --acme-domain example.com --acme-cache ~/
 
 ## License
 
-[MIT](LICENSE). The licenses of the libraries are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt). Please report security problems as described in [SECURITY.md](SECURITY.md).
+[Apache-2.0](LICENSE). The licenses of the libraries are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt). Please report security problems as described in [SECURITY.md](SECURITY.md).
