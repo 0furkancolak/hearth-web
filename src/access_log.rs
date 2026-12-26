@@ -2,7 +2,7 @@
 
 use std::{
     fs::File,
-    io::{self, Write},
+    io::Write,
     net::IpAddr,
     path::PathBuf,
     sync::{Arc, Mutex, PoisonError},
