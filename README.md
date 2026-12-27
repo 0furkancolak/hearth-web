@@ -107,19 +107,18 @@ hearth-web --config hearth.toml
 ## Limits
 
 - **`--lan` shows the site to everybody on the network.** Without TLS, passwords can be read on the way, and the program warns about that.
-- **ACME was not tried with Let's Encrypt itself**, only with local test servers. The staging environment is the default, `--acme-production` switches to real certificates.
+- **Certificates through ACME are beta.** The staging environment of Let's Encrypt is the default, `--acme-production` switches to real certificates.
 - There is no HTTP/3 and no wildcard certificate.
 - The reverse proxy connects to `http://` services only and does not balance load.
 - Wrong passwords are slowed down, but the address is not blocked.
 - Rules for redirects, rewrites, headers and the proxy distinguish upper and lower case, while macOS and Windows disks do not. Password rules hold for every spelling.
-- On macOS it was tried on `127.0.0.1` and `::1` only. `--lan`, ports below 1024 and a real browser with `--open` were not tried. The Intel half of the Mac package was only started with Rosetta, never used on a real Intel Mac.
-- On Windows only the automatic tests ran, nobody has used it by hand. There is no `SIGHUP` there, the settings file is read again after every save.
+- On Windows there is no `SIGHUP`, the settings file is read again after every save.
 
 The [full list](docs/usage.md#limits) has more details.
 
 ## Documentation
 
-- [Usage reference](docs/usage.md): options, a complete settings file, passwords, ACME, how it works and how it was tested
+- [Usage reference](docs/usage.md): options, a complete settings file, passwords, ACME, how it works and tests
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version
 
 ## Contributing

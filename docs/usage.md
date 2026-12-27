@@ -159,6 +159,7 @@ $ hearth-web site --listen 0.0.0.0:443 \
     --acme-domain example.com --acme-email me@example.com --acme-cache ~/.hearth-web-acme
 ```
 
+- Certificates through ACME are beta.
 - The domain name has to point to this machine, and port 443 has to be reachable from the internet.
 - This command uses the staging environment, and browsers do not trust its certificate. When everything works, add `--acme-production`.
 - Using `--acme-domain` means accepting the terms of service of the certificate authority.
@@ -216,14 +217,6 @@ $ PEBBLE=~/go/bin/pebble cargo test -- --ignored
 ```
 
 ## Limits
-
-**Not tried**
-
-- On macOS 27.3 (Apple M4) it was built from source and tried only on the addresses `127.0.0.1` and `::1`: serving files, compression, HTTPS and HTTP/2, redirects, reverse proxy, WebSocket, passwords, `SIGHUP`, stopping when the terminal is closed and the behaviour of APFS, which ignores upper and lower case.
-- **Not tried** on a Mac: `--lan`, the addresses `0.0.0.0` and `[::]`, ports below 1024, the package from the Releases page and `cargo install`. `--open` was tried only with a fake `open` command, no real browser was opened.
-- On Windows the tests run on a Windows Server 2022 machine of GitHub, and the program was **not used** there by hand. Stopping with `Ctrl-Break` is tested. `Ctrl-C`, closing the window, a real browser with `--open` and typing a hidden password were not tried.
-- The Intel half of the Mac package was only started with Rosetta, never used on a real Intel Mac.
-- The ACME process (obtaining, keeping, using after a restart and renewing a short-lived certificate while running) was tried with Pebble on Linux and with a simple local fake ACME server on a Mac. The Pebble tests were not run on a Mac. It was **not tried** with the staging and production environments of Let's Encrypt.
 
 **Not available**
 

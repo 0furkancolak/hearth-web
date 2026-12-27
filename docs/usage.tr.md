@@ -159,6 +159,7 @@ $ hearth-web site --listen 0.0.0.0:443 \
     --acme-domain example.com --acme-email ben@example.com --acme-cache ~/.hearth-web-acme
 ```
 
+- ACME ile sertifika alma betadır.
 - Alan adı bu makineyi göstermeli ve 443 numaralı port internetten erişilebilir olmalıdır.
 - Bu komut deneme ortamını kullanır. Tarayıcılar o sertifikaya güvenmez. Her şey yolundaysa `--acme-production` ekleyebilirsiniz.
 - `--acme-domain` kullanmak, sertifika kurumunun hizmet koşullarını kabul etmek anlamına gelir.
@@ -216,14 +217,6 @@ $ PEBBLE=~/go/bin/pebble cargo test -- --ignored
 ```
 
 ## Sınırlar
-
-**Denenmeyenler**
-
-- macOS 27.3 (Apple M4) üzerinde kaynaktan derlenip yalnızca `127.0.0.1` ve `::1` adreslerinde denendi: dosya sunma, sıkıştırma, HTTPS ve HTTP/2, yönlendirme, ters vekil, WebSocket, parola, `SIGHUP`, terminal kapanınca durma ve büyük/küçük harf ayırmayan APFS davranışı.
-- Mac'te **denenmeyenler:** `--lan`, `0.0.0.0` ve `[::]` adresleri, 1024'ten küçük portlar, Releases sayfasındaki paket ve `cargo install`. `--open` yalnızca yerine konan sahte bir `open` komutuyla denendi, gerçek tarayıcı açılmadı.
-- Windows'ta testler GitHub'ın Windows Server 2022 makinesinde koşar, program orada elle **kullanılmadı**. `Ctrl-Break` ile durma sınanır. `Ctrl-C`, pencerenin kapanması, `--open` ile gerçek tarayıcı ve gizli parola girişi denenmedi.
-- Mac paketinin Intel bölümü yalnızca Rosetta ile açılıp sürümüne bakılarak denendi, gerçek bir Intel Mac'te kullanılmadı.
-- ACME akışı (alma, saklama, yeniden başlatınca kullanma ve kısa ömürlü sertifikayı çalışırken yenileme) Linux'ta Pebble ile, Mac'te ise yerel ve basit bir sahte ACME sunucusuyla denendi. Pebble testleri Mac'te çalıştırılmadı. Let's Encrypt'in deneme ve üretim ortamlarıyla **denenmedi**.
 
 **Bulunmayanlar**
 

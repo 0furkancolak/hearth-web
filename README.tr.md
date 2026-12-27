@@ -107,19 +107,18 @@ Bütün seçenekleri `hearth-web --help` gösterir.
 ## Sınırlar
 
 - **`--lan` siteyi ağdaki herkese gösterir.** TLS yoksa parolalar yolda okunabilir, program bunun için uyarır.
-- **ACME, Let's Encrypt'in kendisiyle denenmedi**, yalnızca yerel test sunucularıyla denendi. Varsayılan, deneme ortamıdır. Gerçek sertifika için `--acme-production` eklenir.
+- **ACME ile sertifika alma betadır.** Varsayılan, Let's Encrypt'in deneme ortamıdır. Gerçek sertifika için `--acme-production` eklenir.
 - HTTP/3 ve joker sertifika yoktur.
 - Ters vekil yalnızca `http://` servislerine bağlanır ve yük dağıtmaz.
 - Yanlış parola denemeleri yavaşlatılır ama adres engellenmez.
 - Yönlendirme, yeniden yazma, başlık ve vekil kuralları büyük/küçük harfe duyarlıdır, macOS ve Windows diskleri ise değildir. Parola kuralları her yazılışta geçerlidir.
-- macOS'ta yalnızca `127.0.0.1` ve `::1` üzerinde denendi. `--lan`, 1024'ten küçük portlar ve `--open` ile gerçek tarayıcı denenmedi. Mac paketinin Intel bölümü yalnızca Rosetta ile açılıp sürümüne bakılarak denendi, gerçek bir Intel Mac'te kullanılmadı.
-- Windows'ta yalnızca otomatik testler koştu, elle kullanılmadı. Orada `SIGHUP` yoktur, ayar dosyası her kaydedildiğinde yeniden okunur.
+- Windows'ta `SIGHUP` yoktur, ayar dosyası her kaydedildiğinde yeniden okunur.
 
 Ayrıntılar [tam listededir](docs/usage.tr.md#sınırlar).
 
 ## Belgeler
 
-- [Kullanım kılavuzu](docs/usage.tr.md): seçenekler, tam bir ayar dosyası, parola, ACME, çalışma biçimi ve denemeler
+- [Kullanım kılavuzu](docs/usage.tr.md): seçenekler, tam bir ayar dosyası, parola, ACME, çalışma biçimi ve testler
 - [CHANGELOG.md](CHANGELOG.md): sürümlerdeki değişiklikler
 
 ## Katkı

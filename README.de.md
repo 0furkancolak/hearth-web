@@ -107,13 +107,12 @@ Alle Optionen zeigt `hearth-web --help`.
 ## Grenzen
 
 - **`--lan` zeigt die Website allen im Netz.** Ohne TLS lassen sich Passwörter unterwegs mitlesen, das Programm warnt davor.
-- **ACME wurde nicht mit Let's Encrypt selbst getestet**, nur mit lokalen Testservern. Voreingestellt ist die Staging-Umgebung, echte Zertifikate gibt es mit `--acme-production`.
+- **Zertifikate über ACME sind Beta.** Voreingestellt ist die Staging-Umgebung von Let's Encrypt, echte Zertifikate gibt es mit `--acme-production`.
 - HTTP/3 und Wildcard-Zertifikate gibt es nicht.
 - Der Reverse Proxy verbindet sich nur mit `http://`-Diensten und verteilt keine Last.
 - Falsche Passwörter werden verlangsamt, die Adresse wird aber nicht gesperrt.
 - Regeln für Weiterleitungen, Rewrites, Header und den Proxy unterscheiden Groß- und Kleinschreibung, die Datenträger von macOS und Windows nicht. Passwortregeln gelten für jede Schreibweise.
-- Unter macOS wurde es nur auf `127.0.0.1` und `::1` getestet. `--lan`, Ports unter 1024 und ein echter Browser mit `--open` wurden nicht ausprobiert. Der Intel-Teil des Mac-Pakets wurde nur mit Rosetta gestartet, nie auf einem echten Intel-Mac benutzt.
-- Unter Windows liefen nur die automatischen Tests, von Hand hat es dort niemand benutzt. `SIGHUP` gibt es dort nicht, die Konfigurationsdatei wird nach jedem Speichern neu eingelesen.
+- Unter Windows gibt es kein `SIGHUP`, die Konfigurationsdatei wird nach jedem Speichern neu eingelesen.
 
 Die [vollständige Liste](docs/usage.md#limits) (auf Englisch) nennt weitere Einzelheiten.
 
