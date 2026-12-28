@@ -159,7 +159,6 @@ $ hearth-web site --listen 0.0.0.0:443 \
     --acme-domain example.com --acme-email me@example.com --acme-cache ~/.hearth-web-acme
 ```
 
-- Certificates through ACME are beta.
 - The domain name has to point to this machine, and port 443 has to be reachable from the internet.
 - This command uses the staging environment, and browsers do not trust its certificate. When everything works, add `--acme-production`.
 - Using `--acme-domain` means accepting the terms of service of the certificate authority.

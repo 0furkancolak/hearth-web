@@ -107,7 +107,7 @@ Bütün seçenekleri `hearth-web --help` gösterir.
 ## Sınırlar
 
 - **`--lan` siteyi ağdaki herkese gösterir.** TLS yoksa parolalar yolda okunabilir, program bunun için uyarır.
-- **ACME ile sertifika alma betadır.** Varsayılan, Let's Encrypt'in deneme ortamıdır. Gerçek sertifika için `--acme-production` eklenir.
+- **ACME sertifikaları varsayılan olarak Let's Encrypt'in deneme ortamından gelir.** Gerçek sertifika için `--acme-production` eklenir.
 - HTTP/3 ve joker sertifika yoktur.
 - Ters vekil yalnızca `http://` servislerine bağlanır ve yük dağıtmaz.
 - Yanlış parola denemeleri yavaşlatılır ama adres engellenmez.

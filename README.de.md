@@ -107,7 +107,7 @@ Alle Optionen zeigt `hearth-web --help`.
 ## Grenzen
 
 - **`--lan` zeigt die Website allen im Netz.** Ohne TLS lassen sich Passwörter unterwegs mitlesen, das Programm warnt davor.
-- **Zertifikate über ACME sind Beta.** Voreingestellt ist die Staging-Umgebung von Let's Encrypt, echte Zertifikate gibt es mit `--acme-production`.
+- **Zertifikate über ACME kommen in der Voreinstellung aus der Staging-Umgebung von Let's Encrypt.** Echte Zertifikate gibt es mit `--acme-production`.
 - HTTP/3 und Wildcard-Zertifikate gibt es nicht.
 - Der Reverse Proxy verbindet sich nur mit `http://`-Diensten und verteilt keine Last.
 - Falsche Passwörter werden verlangsamt, die Adresse wird aber nicht gesperrt.

@@ -159,7 +159,6 @@ $ hearth-web site --listen 0.0.0.0:443 \
     --acme-domain example.com --acme-email ben@example.com --acme-cache ~/.hearth-web-acme
 ```
 
-- ACME ile sertifika alma betadır.
 - Alan adı bu makineyi göstermeli ve 443 numaralı port internetten erişilebilir olmalıdır.
 - Bu komut deneme ortamını kullanır. Tarayıcılar o sertifikaya güvenmez. Her şey yolundaysa `--acme-production` ekleyebilirsiniz.
 - `--acme-domain` kullanmak, sertifika kurumunun hizmet koşullarını kabul etmek anlamına gelir.

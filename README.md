@@ -107,7 +107,7 @@ hearth-web --config hearth.toml
 ## Limits
 
 - **`--lan` shows the site to everybody on the network.** Without TLS, passwords can be read on the way, and the program warns about that.
-- **Certificates through ACME are beta.** The staging environment of Let's Encrypt is the default, `--acme-production` switches to real certificates.
+- **Certificates through ACME come from the staging environment of Let's Encrypt by default.** `--acme-production` switches to real certificates.
 - There is no HTTP/3 and no wildcard certificate.
 - The reverse proxy connects to `http://` services only and does not balance load.
 - Wrong passwords are slowed down, but the address is not blocked.
